@@ -155,7 +155,8 @@ export const SEARCH_CASES: SearchCase[] = [
   { id: "edge-symbols", kind: "edge", query: "%%%", maxResults: 0 },
   { id: "edge-emoji", kind: "edge", query: "🔥🔥", maxResults: 0 },
   { id: "edge-html", kind: "edge", query: "<script>alert(1)</script>" },
-  { id: "edge-sql", kind: "edge", query: "'; DROP TABLE Manga; --", knownGap: "The catalogue firewall rejects the term (403) and Search reports an outage." },
+  { id: "edge-sql", kind: "edge", query: "'; DROP TABLE Manga; --" },
   { id: "edge-graphql", kind: "edge", query: '") { id } } query { Viewer { id', maxResults: 20 },
+  { id: "edge-path-traversal", kind: "edge", query: "../../etc/passwd" },
   { id: "edge-very-long", kind: "edge", query: "one piece ".repeat(120).trim() },
 ];

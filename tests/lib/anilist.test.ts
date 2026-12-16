@@ -224,6 +224,27 @@ describe("searchManga", () => {
     expect(result.matureThemes).toBe(true);
   });
 
+  it("retries a term the catalogue's firewall rejects as plain words, once", async () => {
+    fetchMock
+      .mockResolvedValueOnce({ ok: false, status: 403, json: async () => ({}), text: async () => "<!DOCTYPE html>" } as Response)
+      .mockResolvedValueOnce(pageResponse([]));
+
+    const page = await searchMangaPage("'; DROP TABLE Manga; --");
+
+    expect(page).toEqual({ results: [], hasNextPage: false });
+    expect(fetchMock.mock.calls.map(([, init]) => JSON.parse(String(init.body)).variables)).toEqual([
+      { search: "'; DROP TABLE Manga; --", page: 1 },
+      { search: "drop table manga", page: 1 },
+    ]);
+  });
+
+  it("still reports a 403 for a term that has no punctuation to drop", async () => {
+    fetchMock.mockResolvedValue({ ok: false, status: 403, json: async () => ({}), text: async () => "blocked" } as Response);
+
+    await expect(searchManga("berserk")).rejects.toThrow(/AniList API error: 403/);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
   it("sets a fresh deadline for every upstream attempt", async () => {
     vi.useFakeTimers();
     const timeout = vi.spyOn(AbortSignal, "timeout");

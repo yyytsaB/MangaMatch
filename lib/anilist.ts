@@ -183,6 +183,12 @@ function mapMediaToResult(item: AniListMedia): MangaResult {
   };
 }
 
+class AniListHttpError extends Error {
+  constructor(readonly status: number, body: string) {
+    super(`AniList API error: ${status} — ${body}`);
+  }
+}
+
 /**
  * Posts a query to AniList and returns its `data` payload, retrying
  * transient failures.
@@ -224,7 +230,7 @@ async function postAniList<T>(
     // Retry on rate limiting (429) or transient server errors
     const isTransient = [429, 500, 502, 503, 504].includes(res.status);
     const errBody = await res.text().catch(() => "");
-    lastError = new Error(`AniList API error: ${res.status} — ${errBody}`);
+    lastError = new AniListHttpError(res.status, errBody);
 
     if (!isTransient || attempt === maxRetries) break;
 
@@ -425,7 +431,18 @@ function buildFallbackSearchQuery(count: number): string {
 }
 
 async function searchWithFallback(search: string, page: number): Promise<CatalogPage> {
-  const found = await fetchMediaPage<SearchMedia>(SEARCH_QUERY, { search, page });
+  let found: { media: SearchMedia[]; hasNextPage: boolean };
+  try {
+    found = await fetchMediaPage<SearchMedia>(SEARCH_QUERY, { search, page });
+  } catch (err) {
+    // The catalogue's firewall rejects some punctuation patterns outright
+    // (403 for "'; DROP TABLE …" or "../../"), which used to read as an
+    // outage. The words alone search fine; that retry is the one extra request.
+    const words = normalizeForMatch(search);
+    if (!(err instanceof AniListHttpError && err.status === 403) || !words || words === search.toLowerCase()) throw err;
+    const retried = await fetchMediaPage<SearchMedia>(SEARCH_QUERY, { search: words, page });
+    return { results: rankSearchMatches(words, retried.media).map(mapMediaToResult), hasNextPage: retried.hasNextPage };
+  }
   const exact = { results: rankSearchMatches(search, found.media).map(mapMediaToResult), hasNextPage: found.hasNextPage };
   // Typos are only worth a retry when nothing at all was found.
   if (exact.results.length > 0 || page > 1) return exact;
