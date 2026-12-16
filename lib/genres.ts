@@ -160,6 +160,9 @@ const KEYWORD_THEMES: [RegExp, string[]][] = [
   [/josei/, ["Josei"]],
 ];
 
+/** Every genre/theme a free-text wish can map to (checked against the catalogue in tests/eval). */
+export const KEYWORD_THEME_NAMES: string[] = [...new Set(KEYWORD_THEMES.flatMap(([, themes]) => themes))];
+
 // "no romance", "less gore", "without the harem stuff", "not too scary"…
 const NEGATION_BEFORE = /\b(no|not|without|less|avoid|avoiding|hate|dislike|don'?t|nothing|never|non|zero|minus)\b(\s+\S+){0,2}\s*$/;
 // …and "war-free", "gore free".
