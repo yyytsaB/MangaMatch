@@ -66,7 +66,7 @@ const PROMISED_NEVERLAND = 87423;
 const PUNPUN = 34632;
 const ONE_PUNCH_MAN = 74347;
 // JoJo's parts are separate entries; any main part answers the query.
-const JOJO_PARTS = [55515, 33008, 138072];
+const JOJO_PARTS = [31517, 31630, 30872, 33006, 33008, 33009, 31706, 55515, 138072];
 
 const top = (label: string, id: number | number[], within = 1) => ({
   label,
@@ -85,7 +85,7 @@ export const SEARCH_CASES: SearchCase[] = [
   { id: "title-tower-of-god", kind: "title", query: "Tower of God", expect: top("Tower of God", TOWER_OF_GOD) },
   { id: "title-death-note", kind: "title", query: "Death Note", expect: top("Death Note", DEATH_NOTE) },
   { id: "title-mob-psycho", kind: "title", query: "Mob Psycho 100", expect: top("Mob Psycho 100", MOB_PSYCHO) },
-  { id: "title-demon-slayer", kind: "title", query: "Demon Slayer", expect: top("Demon Slayer", DEMON_SLAYER), knownGap: 'An obscure title with "Demon Slayer" in a synonym outranks the series.' },
+  { id: "title-demon-slayer", kind: "title", query: "Demon Slayer", expect: top("Demon Slayer", DEMON_SLAYER) },
   { id: "title-frieren", kind: "title", query: "Frieren", expect: top("Frieren", FRIEREN) },
   { id: "title-dragon-pages", kind: "title", query: "Dragon", pages: [1, 2], minResults: 21 },
 
@@ -96,7 +96,7 @@ export const SEARCH_CASES: SearchCase[] = [
   { id: "alt-dungeon-meshi", kind: "alt-title", query: "Dungeon Meshi", expect: top("Delicious in Dungeon", DUNGEON_MESHI) },
   { id: "alt-yakusoku", kind: "alt-title", query: "Yakusoku no Neverland", expect: top("The Promised Neverland", PROMISED_NEVERLAND) },
   { id: "alt-goodnight-punpun", kind: "alt-title", query: "Goodnight Punpun", expect: top("Oyasumi Punpun", PUNPUN) },
-  { id: "alt-boku-no-hero", kind: "alt-title", query: "boku no hero", expect: top("My Hero Academia", MY_HERO_ACADEMIA), knownGap: 'Low-popularity exact matches ("Boku no Hero" one-shots) outrank My Hero Academia.' },
+  { id: "alt-boku-no-hero", kind: "alt-title", query: "boku no hero", expect: top("My Hero Academia", MY_HERO_ACADEMIA) },
   { id: "alt-hagane", kind: "alt-title", query: "Hagane no Renkinjutsushi", expect: top("Fullmetal Alchemist", FULLMETAL_ALCHEMIST) },
   { id: "alt-jojo", kind: "alt-title", query: "JoJo's Bizarre Adventure", expect: top("a JoJo part", JOJO_PARTS, 3) },
 
@@ -122,7 +122,7 @@ export const SEARCH_CASES: SearchCase[] = [
   { id: "typo-attack-on-titen", kind: "misspelling", query: "attack on titen", expect: top("Attack on Titan", ATTACK_ON_TITAN), knownGap: 'Fallback searches "attack" by relevance; the series is not in its first 10.' },
   { id: "typo-fma-brotherhood", kind: "misspelling", query: "fullmetal alchemist brotherhood", expect: top("Fullmetal Alchemist", FULLMETAL_ALCHEMIST), knownGap: "Fallback ties are broken by request order, not popularity." },
   { id: "typo-frieren-apostrophe", kind: "misspelling", query: "frieren beyond journeys end", expect: top("Frieren", FRIEREN) },
-  { id: "typo-haikyuu", kind: "misspelling", query: "haikyuu", expect: top("Haikyu!!", HAIKYU), knownGap: 'Two one-shots titled exactly "Haikyuu!!" outrank the series.' },
+  { id: "typo-haikyuu", kind: "misspelling", query: "haikyuu", expect: top("Haikyu!!", HAIKYU) },
 
   // Punctuation, case, spacing and character width.
   { id: "punct-kaguya", kind: "punctuation", query: "Kaguya-sama: Love is War", expect: top("Kaguya-sama", KAGUYA_SAMA) },

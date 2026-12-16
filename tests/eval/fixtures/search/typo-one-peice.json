@@ -1,4 +1,4 @@
 {"caseId":"typo-one-peice","recordedAt":"2026-12-16","exchanges":[
-{"key":"03b57ca831c75a22","variables":{"search":"one peice","page":1},"status":200,"body":{"data":{"Page":{"pageInfo":{"hasNextPage":false},"media":[]}}}},
-{"key":"c8ec41d4e305505c","variables":{"s0":"peice"},"status":200,"body":{"data":{"v0":{"media":[]}}}}
+{"key":"15a93146d5fe3ed0","variables":{"search":"one peice","page":1},"status":200,"body":{"data":{"Page":{"pageInfo":{"hasNextPage":false},"media":[]}}}},
+{"key":"4b3ed0fef6c98319","variables":{"s0":"peice"},"status":200,"body":{"data":{"v0":{"media":[]}}}}
 ]}

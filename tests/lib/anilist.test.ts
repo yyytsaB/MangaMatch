@@ -238,6 +238,51 @@ describe("searchManga", () => {
   });
 });
 
+describe("search ranking", () => {
+  const ayashiya = mediaFixture({
+    id: 86209,
+    title: { romaji: "Ayashiya", english: null, native: "あやしや" },
+    synonyms: ["Ayashiya The Demon Slayer"],
+    popularity: 360,
+  });
+  const unrelated = mediaFixture({ id: 5, title: { romaji: "Something Else", english: null }, popularity: 900000 });
+  const kimetsu = mediaFixture({
+    id: 87216,
+    title: { romaji: "Kimetsu no Yaiba", english: "Demon Slayer: Kimetsu no Yaiba", native: "鬼滅の刃" },
+    popularity: 214029,
+  });
+
+  it("leads with the most-read titles containing the search, keeping the rest in catalogue order", async () => {
+    fetchMock.mockResolvedValueOnce(pageResponse([ayashiya, unrelated, kimetsu]));
+
+    const results = await searchManga("Demon Slayer");
+
+    expect(results.map((r) => r.anilistId)).toEqual([87216, 86209, 5]);
+  });
+
+  it("prefers a popular series over obscure exact-title one-shots", async () => {
+    const oneShot = mediaFixture({ id: 1, title: { romaji: "Haikyuu!!", english: null }, popularity: 575 });
+    const series = mediaFixture({ id: 65243, title: { romaji: "Haikyuu!!", english: "Haikyu!!" }, popularity: 103707 });
+    fetchMock.mockResolvedValueOnce(pageResponse([oneShot, series]));
+
+    expect((await searchManga("haikyuu")).map((r) => r.anilistId)).toEqual([65243, 1]);
+  });
+
+  it("matches native-script searches inside unspaced titles", async () => {
+    const gaiden = mediaFixture({ id: 2, title: { romaji: "Kimetsu no Yaiba: Gaiden", english: null, native: "鬼滅の刃 外伝" }, popularity: 7960 });
+    fetchMock.mockResolvedValueOnce(pageResponse([unrelated, gaiden, kimetsu]));
+
+    expect((await searchManga("鬼滅の刃")).map((r) => r.anilistId)).toEqual([87216, 2, 5]);
+  });
+
+  it("asks the catalogue for popularity, synonyms and native titles", async () => {
+    await searchManga("berserk");
+    expect(calls[0].query).toMatch(/\bpopularity\b/);
+    expect(calls[0].query).toMatch(/\bsynonyms\b/);
+    expect(calls[0].query).toMatch(/\bnative\b/);
+  });
+});
+
 describe("catalogue pagination", () => {
   function pagedResponse(media: unknown[], hasNextPage: boolean) {
     return jsonResponse({ data: { Page: { pageInfo: { hasNextPage }, media } } });

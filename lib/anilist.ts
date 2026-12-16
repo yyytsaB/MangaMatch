@@ -31,7 +31,7 @@ interface AniListMedia {
   isAdult: boolean;
   format?: string | null;
   siteUrl: string | null;
-  title: { romaji: string | null; english: string | null };
+  title: { romaji: string | null; english: string | null; native?: string | null };
   genres: string[] | null;
   tags?: {
     name: string;
@@ -60,7 +60,7 @@ const MEDIA_FIELDS = `
   isAdult
   format
   siteUrl
-  title { romaji english }
+  title { romaji english native }
   genres
   tags { name rank isAdult isMediaSpoiler isGeneralSpoiler }
   coverImage { extraLarge large }
@@ -76,6 +76,12 @@ const MEDIA_FIELDS = `
   }
 `;
 
+// Search also needs every name a title goes by and how widely it's read.
+const SEARCH_MEDIA_FIELDS = `${MEDIA_FIELDS}
+  synonyms
+  popularity
+`;
+
 /** Titles per Search/Browse page; "Load more" fetches the next one. */
 export const CATALOG_PAGE_SIZE = 20;
 
@@ -89,7 +95,7 @@ query ($search: String, $page: Int) {
   Page(page: $page, perPage: ${CATALOG_PAGE_SIZE}) {
     pageInfo { hasNextPage }
     media(search: $search, type: MANGA, sort: SEARCH_MATCH, isAdult: false, genre_not_in: ["Hentai"], format_not_in: [NOVEL]) {
-      ${MEDIA_FIELDS}
+      ${SEARCH_MEDIA_FIELDS}
     }
   }
 }
@@ -239,20 +245,28 @@ async function fetchAniList(
   return (data?.Page?.media ?? []).filter(isNonAdultMedia);
 }
 
-async function fetchAniListPage(
+async function fetchMediaPage<M extends AniListMedia>(
   query: string,
   variables: Record<string, unknown>
-): Promise<CatalogPage> {
+): Promise<{ media: M[]; hasNextPage: boolean }> {
   const data = await postAniList<{
-    Page?: { media: AniListMedia[]; pageInfo?: { hasNextPage?: boolean | null } | null };
+    Page?: { media: M[]; pageInfo?: { hasNextPage?: boolean | null } | null };
   }>(query, variables);
   return {
-    results: (data?.Page?.media ?? []).filter(isNonAdultMedia).map(mapMediaToResult),
+    media: (data?.Page?.media ?? []).filter(isNonAdultMedia),
     hasNextPage: data?.Page?.pageInfo?.hasNextPage === true,
   };
 }
 
-function isNonAdultMedia(item: AniListMedia | null | undefined): item is AniListMedia {
+async function fetchAniListPage(
+  query: string,
+  variables: Record<string, unknown>
+): Promise<CatalogPage> {
+  const { media, hasNextPage } = await fetchMediaPage(query, variables);
+  return { results: media.map(mapMediaToResult), hasNextPage };
+}
+
+function isNonAdultMedia<M extends AniListMedia>(item: M | null | undefined): item is M {
   return item != null && item.isAdult !== true && matchesContentRating(item.genres ?? []);
 }
 
@@ -362,7 +376,33 @@ export function titleSimilarity(typed: string, title: string): number {
   return Math.max(dice(q.replace(/ /g, ""), t.replace(/ /g, "")), perWord);
 }
 
-type SearchMedia = AniListMedia & { synonyms?: string[] | null };
+type SearchMedia = AniListMedia & { synonyms?: string[] | null; popularity?: number | null };
+
+function searchableTitles(media: SearchMedia): string[] {
+  return [media.title.english, media.title.romaji, media.title.native, ...(media.synonyms ?? [])]
+    .filter((title): title is string => Boolean(title))
+    .map(normalizeForMatch);
+}
+
+/** Whether a normalised title contains the typed phrase from a word start (anywhere for CJK, which has no spaces). */
+function containsPhrase(title: string, phrase: string): boolean {
+  return ` ${title}`.includes(` ${phrase}`) || (/[^\x00-\x7f]/.test(phrase) && title.includes(phrase));
+}
+
+const byPopularity = (a: SearchMedia, b: SearchMedia) => (b.popularity ?? 0) - (a.popularity ?? 0);
+
+/**
+ * Catalogue relevance puts exact-but-obscure entries first: "Demon Slayer"
+ * led with a 360-reader title whose synonym mentions it, and two "Haikyuu!!"
+ * one-shots outranked the series. Titles that contain what was typed now
+ * lead, most-read first; everything else keeps the catalogue's order.
+ */
+export function rankSearchMatches<M extends SearchMedia>(search: string, media: M[]): M[] {
+  const phrase = normalizeForMatch(search);
+  if (!phrase) return media;
+  const matches = media.filter((m) => searchableTitles(m).some((title) => containsPhrase(title, phrase)));
+  return [...[...matches].sort(byPopularity), ...media.filter((m) => !matches.includes(m))];
+}
 
 function buildFallbackSearchQuery(count: number): string {
   const params = Array.from({ length: count }, (_, i) => `$s${i}: String`).join(", ");
@@ -377,7 +417,8 @@ function buildFallbackSearchQuery(count: number): string {
 }
 
 async function searchWithFallback(search: string, page: number): Promise<CatalogPage> {
-  const exact = await fetchAniListPage(SEARCH_QUERY, { search, page });
+  const found = await fetchMediaPage<SearchMedia>(SEARCH_QUERY, { search, page });
+  const exact = { results: rankSearchMatches(search, found.media).map(mapMediaToResult), hasNextPage: found.hasNextPage };
   // Typos are only worth a retry when nothing at all was found.
   if (exact.results.length > 0 || page > 1) return exact;
 
