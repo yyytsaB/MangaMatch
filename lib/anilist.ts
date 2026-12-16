@@ -302,6 +302,7 @@ function fetchCachedCatalog(query: string, variables: Record<string, unknown>): 
 const MAX_FALLBACK_TERMS = 3; // each aliased search counts against AniList's rate limit
 const MIN_FALLBACK_SIMILARITY = 0.6;
 const MAX_SEARCH_RESULTS = 10;
+const MIN_RUN_TOGETHER_LENGTH = 7;
 
 /** Lowercases and turns punctuation into spaces ("Kaguya-sama!" → "kaguya sama"). */
 export function normalizeForMatch(text: string): string {
@@ -328,12 +329,20 @@ export function fallbackSearchTerms(search: string): string[] {
   add(fixedWords.join(" "));
   add(normalized);
   if (words.length > 1) {
-    // One misspelled word sinks the whole phrase; the others alone still find it.
+    // One misspelled word sinks the whole phrase; the others alone still
+    // find it ("one peice" → "one"; fallback results are most-read first).
     [...new Set(words)]
-      .filter((word) => word.length >= 4)
+      .filter((word) => word.length >= 3)
       .sort((a, b) => b.length - a.length)
       .slice(0, 2)
       .forEach(add);
+  } else if (words.length === 1 && words[0].length >= MIN_RUN_TOGETHER_LENGTH) {
+    // "chainsawman", "deathnote": no title has that word, but the catalogue
+    // matches the start of a word ("chainsa" → Chainsaw Man), and where the
+    // words were joined is unknown, so try two cut points.
+    const [word] = words;
+    add(word.slice(0, Math.ceil(word.length * 0.6)));
+    add(word.slice(0, Math.ceil(word.length / 2)));
   }
   return terms.slice(0, MAX_FALLBACK_TERMS);
 }
@@ -408,9 +417,8 @@ function buildFallbackSearchQuery(count: number): string {
   const params = Array.from({ length: count }, (_, i) => `$s${i}: String`).join(", ");
   const pages = Array.from({ length: count }, (_, i) => `
   v${i}: Page(perPage: ${MAX_SEARCH_RESULTS}) {
-    media(search: $s${i}, type: MANGA, sort: SEARCH_MATCH, isAdult: false, genre_not_in: ["Hentai"], format_not_in: [NOVEL]) {
-      ${MEDIA_FIELDS}
-      synonyms
+    media(search: $s${i}, type: MANGA, sort: POPULARITY_DESC, isAdult: false, genre_not_in: ["Hentai"], format_not_in: [NOVEL]) {
+      ${SEARCH_MEDIA_FIELDS}
     }
   }`).join("");
   return `query (${params}) {${pages}\n}`;
@@ -446,8 +454,12 @@ async function searchWithFallback(search: string, page: number): Promise<Catalog
       best.set(media.id, { media, score });
     }
   }
+  // Near-equal matches (within the same tenth) go to the most-read title:
+  // "fullmetal alchemist brotherhood" is the series (0.76), not its
+  // prototype one-shot (0.78).
+  const tenth = (score: number) => Math.round(score * 10);
   const results = [...best.values()]
-    .sort((a, b) => b.score - a.score)
+    .sort((a, b) => tenth(b.score) - tenth(a.score) || byPopularity(a.media, b.media))
     .slice(0, MAX_SEARCH_RESULTS)
     .map(({ media }) => mapMediaToResult(media));
   return { results, hasNextPage: false };

@@ -382,6 +382,42 @@ describe("searchManga typo fallback", () => {
     expect(anilist.fallbackSearchTerms("jojos bizarre adventure")[0]).toBe("jojo bizarre adventure");
   });
 
+  it("tries prefixes of a run-together word ('chainsawman', 'deathnote')", () => {
+    expect(anilist.fallbackSearchTerms("chainsawman")).toContain("chainsa");
+    expect(anilist.fallbackSearchTerms("deathnote")).toContain("death");
+  });
+
+  it("retries short words alone too ('one peice' → 'one')", () => {
+    expect(anilist.fallbackSearchTerms("one peice")).toContain("one");
+  });
+
+  it("orders fallback searches by popularity, so the famous series is within reach", async () => {
+    fetchMock.mockResolvedValueOnce(pageResponse([])).mockResolvedValueOnce(aliasResponse({}));
+    await searchManga("attack on titen");
+
+    const fallback = JSON.parse(String(fetchMock.mock.calls[1][1].body));
+    expect(fallback.query).toMatch(/sort:\s*\[?POPULARITY_DESC/);
+    expect(fallback.query).toMatch(/\bpopularity\b/);
+  });
+
+  it("breaks near-equal fallback matches by popularity", async () => {
+    // Scores 0.778 against the series' 0.756 — a hair, not a better match.
+    const prototype = mediaFixture({
+      id: 62409,
+      title: { romaji: "Hagane no Renkinjutsushi: Prototype", english: null },
+      synonyms: ["Fullmetal Alchemist: The Prototype"],
+      popularity: 1674,
+    });
+    const fma = mediaFixture({ id: 30025, title: { romaji: "Hagane no Renkinjutsushi", english: "Fullmetal Alchemist" }, popularity: 82140 });
+    fetchMock
+      .mockResolvedValueOnce(pageResponse([]))
+      .mockResolvedValueOnce(aliasResponse({ v0: [], v1: [prototype, fma] }));
+
+    const results = await searchManga("fullmetal alchemist brotherhood");
+
+    expect(results.map((r) => r.anilistId)).toEqual([30025, 62409]);
+  });
+
   it("does not spend extra requests when the first search finds something", async () => {
     await searchManga("berserk");
     expect(fetchMock).toHaveBeenCalledTimes(1);
