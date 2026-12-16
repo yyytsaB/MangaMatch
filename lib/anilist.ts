@@ -783,3 +783,91 @@ export async function getCandidatePool(
 
   return merged;
 }
+
+// ---------------------------------------------------------------------------
+// Library import from a public list (Slice 3C). One request per 500 titles,
+// at most two, so an import costs what two searches do.
+// ---------------------------------------------------------------------------
+
+const LIST_CHUNK_SIZE = 500;
+const MAX_LIST_CHUNKS = 2;
+
+const USER_LIST_QUERY = `
+query ($userName: String, $chunk: Int) {
+  MediaListCollection(userName: $userName, type: MANGA, chunk: $chunk, perChunk: ${LIST_CHUNK_SIZE}, forceSingleCompletedList: true) {
+    hasNextChunk
+    lists {
+      entries {
+        status
+        progress
+        score(format: POINT_10)
+        media {
+          ${MEDIA_FIELDS}
+        }
+      }
+    }
+  }
+}
+`;
+
+/** The list doesn't exist, or its owner keeps it private. */
+export class UserListNotFoundError extends Error {}
+
+export interface UserListEntry {
+  manga: MangaResult;
+  readingStatus: "planning" | "reading" | "completed";
+  rating: number | null;
+  chaptersRead: number;
+}
+
+// Paused and rewatched titles are still in progress; dropped ones are left out.
+const LIST_STATUS: Record<string, UserListEntry["readingStatus"]> = {
+  CURRENT: "reading",
+  REPEATING: "reading",
+  PAUSED: "reading",
+  COMPLETED: "completed",
+  PLANNING: "planning",
+};
+
+interface ListEntry {
+  status: string | null;
+  progress: number | null;
+  score: number | null;
+  media: AniListMedia | null;
+}
+
+/** A user's public manga list, mapped onto MangaMatch's reading statuses. */
+export async function getUserMangaList(userName: string): Promise<UserListEntry[]> {
+  const entries: ListEntry[] = [];
+  for (let chunk = 1; chunk <= MAX_LIST_CHUNKS; chunk++) {
+    let data: { MediaListCollection?: { hasNextChunk?: boolean | null; lists?: { entries?: ListEntry[] | null }[] | null } | null };
+    try {
+      data = await postAniList(USER_LIST_QUERY, { userName, chunk });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "";
+      if ((err instanceof AniListHttpError && err.status === 404) || /user not found|private user/i.test(message)) {
+        throw new UserListNotFoundError(message);
+      }
+      throw err;
+    }
+    const collection = data?.MediaListCollection;
+    entries.push(...(collection?.lists ?? []).flatMap((list) => list.entries ?? []));
+    if (!collection?.hasNextChunk) break;
+  }
+
+  const seen = new Set<number>();
+  return entries.flatMap((entry) => {
+    const readingStatus = LIST_STATUS[entry.status ?? ""];
+    const media = entry.media;
+    // Custom lists repeat titles; novels and adult entries stay out of the library.
+    if (!readingStatus || !isNonAdultMedia(media) || media.format === "NOVEL" || seen.has(media.id)) return [];
+    seen.add(media.id);
+    const score = Math.round(entry.score ?? 0);
+    return [{
+      manga: mapMediaToResult(media),
+      readingStatus,
+      rating: score >= 1 && score <= 10 ? score : null,
+      chaptersRead: Math.max(0, Math.floor(entry.progress ?? 0)),
+    }];
+  });
+}

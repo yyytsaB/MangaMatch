@@ -6,6 +6,7 @@ let getMediaRecommendations: typeof anilist.getMediaRecommendations;
 let getCandidatePool: typeof anilist.getCandidatePool;
 let searchMangaPage: typeof anilist.searchMangaPage;
 let getBrowsePage: typeof anilist.getBrowsePage;
+let getUserMangaList: typeof anilist.getUserMangaList;
 
 interface FetchCall {
   url: string;
@@ -59,7 +60,7 @@ let fetchMock: ReturnType<typeof vi.fn>;
 beforeEach(async () => {
   vi.resetModules();
   anilist = await import("@/lib/anilist");
-  ({ searchManga, getBrowseManga, getMediaRecommendations, getCandidatePool, searchMangaPage, getBrowsePage } = anilist);
+  ({ searchManga, getBrowseManga, getMediaRecommendations, getCandidatePool, searchMangaPage, getBrowsePage, getUserMangaList } = anilist);
   calls = [];
   fetchMock = vi.fn(async (url: string, init: RequestInit) => {
     const body = JSON.parse(String(init.body));
@@ -848,5 +849,76 @@ describe("getCandidatePool", () => {
 
       expect(pool.map((m) => m.anilistId)).toEqual([1, 2, 4]);
     });
+  });
+});
+
+describe("getUserMangaList", () => {
+  function listResponse(entries: unknown[], hasNextChunk = false) {
+    return jsonResponse({
+      data: { MediaListCollection: { hasNextChunk, lists: [{ entries }] } },
+    });
+  }
+  const entry = (status: string, media: Record<string, unknown>, progress = 0, score = 0) => ({
+    status, progress, score, media: mediaFixture(media),
+  });
+
+  it("reads a public manga list and maps it onto reading statuses, ratings and progress", async () => {
+    fetchMock.mockResolvedValueOnce(listResponse([
+      entry("CURRENT", { id: 1, format: "MANGA" }, 12, 8),
+      entry("COMPLETED", { id: 2, format: "MANGA" }, 120, 10),
+      entry("PLANNING", { id: 3, format: "ONE_SHOT" }),
+      entry("PAUSED", { id: 4, format: "MANGA" }, 3),
+      entry("REPEATING", { id: 5, format: "MANGA" }, 40, 7),
+    ]));
+
+    const list = await getUserMangaList("reader_1");
+
+    const sent = JSON.parse(String(fetchMock.mock.calls[0][1].body));
+    expect(sent.variables).toEqual({ userName: "reader_1", chunk: 1 });
+    expect(sent.query).toMatch(/MediaListCollection\(userName: \$userName, type: MANGA/);
+    expect(sent.query).toContain("score(format: POINT_10)");
+    expect(list.map(({ manga, readingStatus, rating, chaptersRead }) => [manga.anilistId, readingStatus, rating, chaptersRead])).toEqual([
+      [1, "reading", 8, 12],
+      [2, "completed", 10, 120],
+      [3, "planning", null, 0],
+      [4, "reading", null, 3],
+      [5, "reading", 7, 40],
+    ]);
+    expect(list[0].manga.title).toBe("Berserk EN");
+  });
+
+  it("leaves out dropped titles, novels, adult entries and repeats from custom lists", async () => {
+    fetchMock.mockResolvedValueOnce(listResponse([
+      entry("DROPPED", { id: 1, format: "MANGA" }),
+      entry("COMPLETED", { id: 2, format: "NOVEL" }),
+      entry("COMPLETED", { id: 3, format: "MANGA", isAdult: true }),
+      entry("COMPLETED", { id: 4, format: "MANGA", genres: ["Hentai"] }),
+      entry("COMPLETED", { id: 5, format: "MANGA" }),
+      entry("CURRENT", { id: 5, format: "MANGA" }),
+    ]));
+
+    const list = await getUserMangaList("reader");
+
+    expect(list.map((e) => [e.manga.anilistId, e.readingStatus])).toEqual([[5, "completed"]]);
+  });
+
+  it("reads a second chunk of a long list, and no more", async () => {
+    fetchMock
+      .mockResolvedValueOnce(listResponse([entry("CURRENT", { id: 1 })], true))
+      .mockResolvedValueOnce(listResponse([entry("CURRENT", { id: 2 })], true));
+
+    const list = await getUserMangaList("reader");
+
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(JSON.parse(String(fetchMock.mock.calls[1][1].body)).variables).toEqual({ userName: "reader", chunk: 2 });
+    expect(list.map((e) => e.manga.anilistId)).toEqual([1, 2]);
+  });
+
+  it("reports a missing or private list as not found", async () => {
+    fetchMock.mockResolvedValueOnce(jsonResponse({ errors: [{ message: "User not found", status: 404 }], data: null }, 404));
+    await expect(getUserMangaList("nobody")).rejects.toBeInstanceOf(anilist.UserListNotFoundError);
+
+    fetchMock.mockResolvedValueOnce(jsonResponse({ errors: [{ message: "Private User", status: 403 }], data: null }, 200));
+    await expect(getUserMangaList("hidden")).rejects.toBeInstanceOf(anilist.UserListNotFoundError);
   });
 });
