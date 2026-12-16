@@ -236,6 +236,80 @@ describe("searchManga", () => {
   });
 });
 
+describe("searchManga typo fallback", () => {
+  function aliasResponse(byAlias: Record<string, unknown[]>) {
+    return jsonResponse({
+      data: Object.fromEntries(Object.entries(byAlias).map(([alias, media]) => [alias, { media }])),
+    });
+  }
+  const soloLeveling = mediaFixture({ id: 1, title: { romaji: "Na Honjaman Level Up", english: "Solo Leveling" } });
+  const swordMaster = mediaFixture({ id: 2, title: { romaji: "Na Honja Sword Master", english: null } });
+  const demonSlayer = mediaFixture({ id: 3, title: { romaji: "Kimetsu no Yaiba", english: "Demon Slayer: Kimetsu no Yaiba" } });
+
+  it("retries a misspelled multi-word search by its longest words, keeping only close matches", async () => {
+    fetchMock
+      .mockResolvedValueOnce(pageResponse([]))
+      .mockResolvedValueOnce(aliasResponse({ v0: [], v1: [swordMaster, soloLeveling] }));
+
+    const results = await searchManga("Solo Levling");
+
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    const fallback = JSON.parse(String(fetchMock.mock.calls[1][1].body));
+    expect(fallback.variables).toEqual({ s0: "levling", s1: "solo" });
+    expect(fallback.query).toMatch(/format_not_in:\s*\[NOVEL\]/);
+    expect(results.map((r) => r.title)).toEqual(["Solo Leveling"]);
+  });
+
+  it("matches alternate (romaji) titles when ranking fallback results", async () => {
+    fetchMock
+      .mockResolvedValueOnce(pageResponse([]))
+      .mockResolvedValueOnce(aliasResponse({ v0: [demonSlayer], v1: [] }));
+
+    const results = await searchManga("kimetsu no yaba");
+
+    expect(results.map((r) => r.anilistId)).toEqual([3]);
+  });
+
+  it("splits run-together 'X x Y' titles and trims a doubled last letter", async () => {
+    fetchMock.mockResolvedValueOnce(pageResponse([])).mockResolvedValueOnce(aliasResponse({}));
+    await searchManga("hunterxhunter");
+    fetchMock.mockResolvedValueOnce(pageResponse([])).mockResolvedValueOnce(aliasResponse({}));
+    await searchManga("berserkk");
+
+    const variants = fetchMock.mock.calls
+      .map(([, init]) => JSON.parse(String(init.body)).variables)
+      .filter((v) => !("search" in v))
+      .flatMap((v) => Object.values(v));
+    expect(variants).toEqual(expect.arrayContaining(["hunter x hunter", "berserk"]));
+  });
+
+  it("tries a typed possessive without its apostrophe ('jojos' → 'jojo') first", () => {
+    expect(anilist.fallbackSearchTerms("jojos bizarre adventure")[0]).toBe("jojo bizarre adventure");
+  });
+
+  it("does not spend extra requests when the first search finds something", async () => {
+    await searchManga("berserk");
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("caches the fallback outcome so repeated typos cost nothing extra", async () => {
+    fetchMock
+      .mockResolvedValueOnce(pageResponse([]))
+      .mockResolvedValueOnce(aliasResponse({ v0: [], v1: [soloLeveling] }));
+
+    await searchManga("solo levling");
+    const again = await searchManga("Solo  Levling");
+
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(again.map((r) => r.anilistId)).toEqual([1]);
+  });
+
+  it("still returns an empty list when the fallback request fails", async () => {
+    fetchMock.mockResolvedValueOnce(pageResponse([])).mockResolvedValueOnce(jsonResponse({}, 400));
+    expect(await searchManga("solo levling")).toEqual([]);
+  });
+});
+
 describe("getBrowseManga", () => {
   it.each([
     ["trending", ["TRENDING_DESC"]],

@@ -237,16 +237,11 @@ const CATALOG_CACHE_TTL_MS = 60_000;
 const MAX_CATALOG_CACHE_ENTRIES = 128;
 const catalogCache = new Map<string, { expiresAt: number; results: MangaResult[] }>();
 
-async function fetchCachedCatalog(
-  query: string,
-  variables: Record<string, unknown>,
-  cacheVariables: Record<string, unknown> = variables
-): Promise<MangaResult[]> {
-  const key = JSON.stringify([query, cacheVariables]);
+async function cachedCatalog(key: string, load: () => Promise<MangaResult[]>): Promise<MangaResult[]> {
   const cached = catalogCache.get(key);
   if (cached && cached.expiresAt > Date.now()) return cached.results;
 
-  const results = (await fetchAniList(query, variables)).map(mapMediaToResult);
+  const results = await load();
   catalogCache.delete(key);
   if (catalogCache.size >= MAX_CATALOG_CACHE_ENTRIES) {
     const oldest = catalogCache.keys().next().value;
@@ -256,10 +251,149 @@ async function fetchCachedCatalog(
   return results;
 }
 
+function fetchCachedCatalog(query: string, variables: Record<string, unknown>): Promise<MangaResult[]> {
+  return cachedCatalog(JSON.stringify([query, variables]), async () =>
+    (await fetchAniList(query, variables)).map(mapMediaToResult)
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Search typo fallback. AniList search has no fuzzy matching: "solo levling",
+// "kimetsu no yaba" or "hunterxhunter" return nothing at all. When the exact
+// search is empty, one extra request retries a few corrected or shortened
+// terms, and only results that closely resemble what was typed are kept.
+// ---------------------------------------------------------------------------
+
+const MAX_FALLBACK_TERMS = 3; // each aliased search counts against AniList's rate limit
+const MIN_FALLBACK_SIMILARITY = 0.6;
+const MAX_SEARCH_RESULTS = 10;
+
+/** Lowercases and turns punctuation into spaces ("Kaguya-sama!" → "kaguya sama"). */
+export function normalizeForMatch(text: string): string {
+  return text.toLowerCase().normalize("NFKD").replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+}
+
+/** Corrected or shortened search terms to try when the exact search is empty. */
+export function fallbackSearchTerms(search: string): string[] {
+  const normalized = normalizeForMatch(search);
+  const words = normalized.split(" ").filter(Boolean);
+  const terms: string[] = [];
+  const add = (term: string) => {
+    if (term && term !== search.toLowerCase() && !terms.includes(term)) terms.push(term);
+  };
+
+  const fixedWords = words.map((word) => {
+    // "hunterxhunter", "spyxfamily" → "hunter x hunter", "spy x family"
+    const crossed = word.length >= 9 ? /^([a-z]{3,})x([a-z]{3,})$/.exec(word) : null;
+    if (crossed) return `${crossed[1]} x ${crossed[2]}`;
+    // "berserkk" → "berserk"; "jojos" (JoJo's typed without the apostrophe) → "jojo"
+    return word.length >= 5 && /(.)\1$|[^s]s$/.test(word) ? word.slice(0, -1) : word;
+  });
+  add(fixedWords.join(" "));
+  add(normalized);
+  if (words.length > 1) {
+    // One misspelled word sinks the whole phrase; the others alone still find it.
+    [...new Set(words)]
+      .filter((word) => word.length >= 4)
+      .sort((a, b) => b.length - a.length)
+      .slice(0, 2)
+      .forEach(add);
+  }
+  return terms.slice(0, MAX_FALLBACK_TERMS);
+}
+
+function bigramCounts(text: string): Map<string, number> {
+  const counts = new Map<string, number>();
+  if (text.length < 2) {
+    if (text) counts.set(text, 1);
+    return counts;
+  }
+  for (let i = 0; i < text.length - 1; i++) {
+    const gram = text.slice(i, i + 2);
+    counts.set(gram, (counts.get(gram) ?? 0) + 1);
+  }
+  return counts;
+}
+
+/** Sørensen–Dice similarity over character bigrams (0–1). */
+function dice(a: string, b: string): number {
+  const ga = bigramCounts(a);
+  const gb = bigramCounts(b);
+  let total = 0;
+  let shared = 0;
+  for (const n of ga.values()) total += n;
+  for (const [gram, n] of gb) {
+    total += n;
+    shared += Math.min(n, ga.get(gram) ?? 0);
+  }
+  return total === 0 ? 0 : (2 * shared) / total;
+}
+
+/** How closely a title matches what was typed: whole-string or word-by-word. */
+export function titleSimilarity(typed: string, title: string): number {
+  const q = normalizeForMatch(typed);
+  const t = normalizeForMatch(title);
+  if (!q || !t) return 0;
+  const tWords = t.split(" ");
+  const qWords = q.split(" ");
+  const perWord = qWords.reduce((sum, qw) => sum + Math.max(...tWords.map((tw) => dice(qw, tw))), 0) / qWords.length;
+  return Math.max(dice(q.replace(/ /g, ""), t.replace(/ /g, "")), perWord);
+}
+
+type SearchMedia = AniListMedia & { synonyms?: string[] | null };
+
+function buildFallbackSearchQuery(count: number): string {
+  const params = Array.from({ length: count }, (_, i) => `$s${i}: String`).join(", ");
+  const pages = Array.from({ length: count }, (_, i) => `
+  v${i}: Page(perPage: ${MAX_SEARCH_RESULTS}) {
+    media(search: $s${i}, type: MANGA, sort: SEARCH_MATCH, isAdult: false, genre_not_in: ["Hentai"], format_not_in: [NOVEL]) {
+      ${MEDIA_FIELDS}
+      synonyms
+    }
+  }`).join("");
+  return `query (${params}) {${pages}\n}`;
+}
+
+async function searchWithFallback(search: string): Promise<MangaResult[]> {
+  const exact = await fetchAniList(SEARCH_QUERY, { search });
+  if (exact.length > 0) return exact.map(mapMediaToResult);
+
+  const terms = fallbackSearchTerms(search);
+  if (terms.length === 0) return [];
+  let data: Record<string, { media: SearchMedia[] } | null> | null;
+  try {
+    data = await postAniList(
+      buildFallbackSearchQuery(terms.length),
+      Object.fromEntries(terms.map((term, i) => [`s${i}`, term]))
+    );
+  } catch (err) {
+    console.error("AniList fallback search failed:", err);
+    return [];
+  }
+
+  const best = new Map<number, { media: SearchMedia; score: number }>();
+  for (const media of terms.flatMap((_, i) => data?.[`v${i}`]?.media ?? [])) {
+    if (!isNonAdultMedia(media)) continue;
+    const titles = [media.title.english, media.title.romaji, ...(media.synonyms ?? [])].filter(
+      (title): title is string => Boolean(title)
+    );
+    const score = Math.max(0, ...titles.map((title) => titleSimilarity(search, title)));
+    if (score >= MIN_FALLBACK_SIMILARITY && score > (best.get(media.id)?.score ?? -1)) {
+      best.set(media.id, { media, score });
+    }
+  }
+  return [...best.values()]
+    .sort((a, b) => b.score - a.score)
+    .slice(0, MAX_SEARCH_RESULTS)
+    .map(({ media }) => mapMediaToResult(media));
+}
+
 export async function searchManga(query: string): Promise<MangaResult[]> {
   const search = query.trim().replace(/\s+/g, " ");
+  if (!search) return [];
   // AniList search ignores case, so "Berserk" and "berserk " share an entry.
-  return search ? fetchCachedCatalog(SEARCH_QUERY, { search }, { search: search.toLowerCase() }) : [];
+  return cachedCatalog(JSON.stringify(["search", search.toLowerCase()]), () => searchWithFallback(search));
 }
 
 export type BrowseSort = "trending" | "popular" | "top-rated";
