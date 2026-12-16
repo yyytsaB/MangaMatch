@@ -21,6 +21,8 @@ import { CONTAINER, ICON_BUTTON, INPUT, LABEL, POSTER_GRID, buttonClass, cn, pil
 interface CatalogResponse {
   results?: MangaResult[];
   hasNextPage?: boolean;
+  /** A mood search ("sad romance") topped up with popular titles for these themes. */
+  themes?: string[];
 }
 
 interface LoadedPages {
@@ -65,6 +67,7 @@ const BROWSE_TABS: { value: BrowseSort; label: string; Icon: typeof TrendingIcon
 export default function SearchPage() {
   const [query, setQuery] = useState("");
   const [submittedQuery, setSubmittedQuery] = useState("");
+  const [searchThemes, setSearchThemes] = useState<string[]>([]);
   const [results, setResults] = useState<MangaResult[]>([]);
   const [searchPage, setSearchPage] = useState(1);
   const [searchHasMore, setSearchHasMore] = useState(false);
@@ -201,12 +204,14 @@ export default function SearchPage() {
     setError(null);
     setHasSearched(true);
     setSubmittedQuery(trimmed);
+    setSearchThemes([]);
     setSearchPage(1);
     setSearchHasMore(false);
 
     try {
       const data = await fetchJson<CatalogResponse>(searchUrl(trimmed, 1));
       setResults(data.results ?? []);
+      setSearchThemes(data.themes ?? []);
       setSearchHasMore(data.hasNextPage === true);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Something went wrong");
@@ -220,6 +225,7 @@ export default function SearchPage() {
     startNewSearchGeneration();
     setQuery("");
     setSubmittedQuery("");
+    setSearchThemes([]);
     setHasSearched(false);
     setResults([]);
     setSearchHasMore(false);
@@ -319,6 +325,9 @@ export default function SearchPage() {
                   </span>{" "}
                   {results.length === 1 ? "result" : "results"} for{" "}
                   <span className="text-paper">“{submittedQuery}”</span>
+                  {searchThemes.length > 0 && results.length > 0 && (
+                    <span className="block text-xs">Including popular {searchThemes.join(" · ")} titles</span>
+                  )}
                 </>
               )}
             </p>

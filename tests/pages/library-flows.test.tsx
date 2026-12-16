@@ -101,6 +101,30 @@ describe("Search page", () => {
     expect(screen.queryByRole("button", { name: "Load more" })).toBeNull();
   });
 
+  it("says when a mood search was answered with popular titles for its themes", async () => {
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+      if (url === "/api/manga/list") return Response.json({ manga: [] });
+      if (url === "/api/categories") return Response.json({ categories: [] });
+      if (url.startsWith("/api/manga/trending")) return Response.json({ results: [], hasNextPage: false });
+      if (url === "/api/manga/search?q=sad%20romance") {
+        return Response.json({ results: [recommendation], hasNextPage: false, themes: ["Tragedy", "Romance"] });
+      }
+      if (url === "/api/manga/search?q=berserk") return Response.json({ results: [recommendation], hasNextPage: false });
+      throw new Error(`Unexpected request: ${url}`);
+    }));
+    render(<SearchPage />);
+    const box = screen.getByRole("searchbox", { name: "Search manga by title" });
+
+    fireEvent.change(box, { target: { value: "sad romance" } });
+    fireEvent.click(screen.getByRole("button", { name: "Search" }));
+    expect(await screen.findByText("Including popular Tragedy · Romance titles")).toBeTruthy();
+
+    fireEvent.change(box, { target: { value: "berserk" } });
+    fireEvent.click(screen.getByRole("button", { name: "Search" }));
+    await waitFor(() => expect(screen.queryByText(/Including popular/)).toBeNull());
+    expect(await screen.findByText("“berserk”")).toBeTruthy();
+  });
+
   it("never lets a slow Load more from an old search leak into a new one", async () => {
     let finishOldPage = () => {};
     const oldPage = new Promise<void>((resolve) => { finishOldPage = resolve; });
