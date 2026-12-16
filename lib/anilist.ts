@@ -1,5 +1,5 @@
 import { anilistStatusList, matchesContentRating } from "@/lib/filters";
-import { anilistTagForTheme, isGenre, themeForTag } from "@/lib/genres";
+import { anilistTagForTheme, isGenre, moodThemes, themeForTag } from "@/lib/genres";
 
 export interface MangaResult {
   anilistId: number; // AniList numeric ID
@@ -88,6 +88,8 @@ export const CATALOG_PAGE_SIZE = 20;
 export interface CatalogPage {
   results: MangaResult[];
   hasNextPage: boolean;
+  /** Set when a mood search was topped up with popular titles carrying these themes. */
+  themes?: string[];
 }
 
 const SEARCH_QUERY = `
@@ -309,6 +311,10 @@ const MAX_FALLBACK_TERMS = 3; // each aliased search counts against AniList's ra
 const MIN_FALLBACK_SIMILARITY = 0.6;
 const MAX_SEARCH_RESULTS = 10;
 const MIN_RUN_TOGETHER_LENGTH = 7;
+// Mood searches with fewer title hits than this are topped up by theme.
+const MIN_RESULTS_BEFORE_MOOD = 5;
+const MAX_MOOD_THEMES = 2;
+const MIN_MOOD_TAG_RANK = 60;
 
 /** Lowercases and turns punctuation into spaces ("Kaguya-sama!" → "kaguya sama"). */
 export function normalizeForMatch(text: string): string {
@@ -419,15 +425,49 @@ export function rankSearchMatches<M extends SearchMedia>(search: string, media: 
   return [...[...matches].sort(byPopularity), ...media.filter((m) => !matches.includes(m))];
 }
 
-function buildFallbackSearchQuery(count: number): string {
-  const params = Array.from({ length: count }, (_, i) => `$s${i}: String`).join(", ");
+interface ThemeFilter {
+  genres: string[];
+  tags: string[];
+}
+
+/** Catalogue filters for the themes of a mood search (at most two: they must all match). */
+function themeFilter(themes: string[]): ThemeFilter {
+  const picked = themes.slice(0, MAX_MOOD_THEMES);
+  return {
+    genres: picked.filter(isGenre),
+    tags: picked.filter((theme) => !isGenre(theme)).map(anilistTagForTheme),
+  };
+}
+
+/** One request: an aliased search per fallback term, plus popular titles for a mood's themes. */
+function buildFallbackSearchQuery(count: number, themes: ThemeFilter | null): string {
+  const params = Array.from({ length: count }, (_, i) => `$s${i}: String`);
   const pages = Array.from({ length: count }, (_, i) => `
   v${i}: Page(perPage: ${MAX_SEARCH_RESULTS}) {
     media(search: $s${i}, type: MANGA, sort: POPULARITY_DESC, isAdult: false, genre_not_in: ["Hentai"], format_not_in: [NOVEL]) {
       ${SEARCH_MEDIA_FIELDS}
     }
-  }`).join("");
-  return `query (${params}) {${pages}\n}`;
+  }`);
+  if (themes) {
+    const filters: string[] = [];
+    if (themes.genres.length > 0) {
+      params.push("$themeGenres: [String]");
+      filters.push("genre_in: $themeGenres");
+    }
+    if (themes.tags.length > 0) {
+      params.push("$themeTags: [String]");
+      // A tag only answers the mood when the title is really about it
+      // (Dandadan carries Tragedy at 55%; Tokyo Revengers at 91%).
+      filters.push("tag_in: $themeTags", `minimumTagRank: ${MIN_MOOD_TAG_RANK}`);
+    }
+    pages.push(`
+  themed: Page(perPage: ${CATALOG_PAGE_SIZE}) {
+    media(${filters.join(", ")}, type: MANGA, sort: POPULARITY_DESC, isAdult: false, genre_not_in: ["Hentai"], format_in: [MANGA]) {
+      ${SEARCH_MEDIA_FIELDS}
+    }
+  }`);
+  }
+  return `query (${params.join(", ")}) {${pages.join("")}\n}`;
 }
 
 async function searchWithFallback(search: string, page: number): Promise<CatalogPage> {
@@ -444,20 +484,40 @@ async function searchWithFallback(search: string, page: number): Promise<Catalog
     return { results: rankSearchMatches(words, retried.media).map(mapMediaToResult), hasNextPage: retried.hasNextPage };
   }
   const exact = { results: rankSearchMatches(search, found.media).map(mapMediaToResult), hasNextPage: found.hasNextPage };
-  // Typos are only worth a retry when nothing at all was found.
-  if (exact.results.length > 0 || page > 1) return exact;
+  if (page > 1) return exact;
 
-  const terms = fallbackSearchTerms(search);
-  if (terms.length === 0) return exact;
+  // A search made only of mood words ("sad romance") is about themes, not a
+  // misspelled title: when titles barely answer it, popular titles with
+  // those themes do. Otherwise typos are only worth a retry when nothing
+  // at all was found.
+  const mood = exact.results.length < MIN_RESULTS_BEFORE_MOOD ? moodThemes(search) : [];
+  const themes = mood.length > 0 ? themeFilter(mood) : null;
+  const terms = !themes && exact.results.length === 0 ? fallbackSearchTerms(search) : [];
+  if (terms.length === 0 && !themes) return exact;
+
   let data: Record<string, { media: SearchMedia[] } | null> | null;
   try {
-    data = await postAniList(
-      buildFallbackSearchQuery(terms.length),
-      Object.fromEntries(terms.map((term, i) => [`s${i}`, term]))
-    );
+    data = await postAniList(buildFallbackSearchQuery(terms.length, themes), {
+      ...Object.fromEntries(terms.map((term, i) => [`s${i}`, term])),
+      ...(themes?.genres.length ? { themeGenres: themes.genres } : {}),
+      ...(themes?.tags.length ? { themeTags: themes.tags } : {}),
+    });
   } catch (err) {
     console.error("AniList fallback search failed:", err);
     return exact;
+  }
+
+  if (themes) {
+    const shown = new Set(exact.results.map((manga) => manga.anilistId));
+    const themed = (data?.themed?.media ?? [])
+      .filter((media) => isNonAdultMedia(media) && !shown.has(media.id))
+      .map(mapMediaToResult);
+    if (themed.length === 0) return exact;
+    return {
+      results: [...exact.results, ...themed].slice(0, CATALOG_PAGE_SIZE),
+      hasNextPage: false,
+      themes: mood.slice(0, MAX_MOOD_THEMES),
+    };
   }
 
   const best = new Map<number, { media: SearchMedia; score: number }>();

@@ -45,6 +45,14 @@ describe("GET /api/manga/search", () => {
     });
   });
 
+  it("passes on the themes a mood search was topped up with", async () => {
+    searchMangaPage.mockResolvedValue({ results: [{ anilistId: 1, title: "Orange" }], hasNextPage: false, themes: ["Tragedy", "Romance"] });
+
+    const res = await GET(request("/api/manga/search?q=sad%20romance"));
+
+    expect(await res.json()).toMatchObject({ themes: ["Tragedy", "Romance"] });
+  });
+
   it("forwards a requested page", async () => {
     searchMangaPage.mockResolvedValue({ results: [], hasNextPage: true });
 

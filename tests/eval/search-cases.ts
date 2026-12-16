@@ -32,6 +32,11 @@ export interface SearchCase {
   /** Share of results whose genres/themes include any of `themes`. */
   themeShare?: { themes: string[]; min: number };
   /**
+   * Share of results that really carry one of `themes`: a listed genre, or a
+   * listed tag the catalogue ranks at least STRONG_TAG_RANK for that title.
+   */
+  strongThemeShare?: { themes: string[]; min: number };
+  /**
    * A gap the harness knows about but the app does not (yet) handle. The
    * suite fails if such a case starts passing, so it gets promoted.
    */
@@ -144,9 +149,9 @@ export const SEARCH_CASES: SearchCase[] = [
 
   // Genre and mood phrases typed into Search.
   { id: "mood-isekai", kind: "mood", query: "isekai", minResults: 10, themeShare: { themes: ["Isekai"], min: 0.5 } },
-  { id: "mood-sad-romance", kind: "mood", query: "sad romance", minResults: 5, themeShare: { themes: ["Tragedy", "Drama"], min: 0.6 }, knownGap: 'Mood phrases are searched as titles ("Romance"), not as themes.' },
-  { id: "mood-cozy-slice-of-life", kind: "mood", query: "cozy slice of life", minResults: 5, themeShare: { themes: ["Slice of Life"], min: 0.8 }, knownGap: "Mood phrases are searched as titles, not as themes." },
-  { id: "mood-zombie-apocalypse", kind: "mood", query: "zombie apocalypse", minResults: 5, themeShare: { themes: ["Zombie", "Post-Apocalyptic", "Horror"], min: 0.8 }, knownGap: "Two title hits suppress any theme-based results." },
+  { id: "mood-sad-romance", kind: "mood", query: "sad romance", minResults: 5, themeShare: { themes: ["Romance"], min: 0.8 }, strongThemeShare: { themes: ["Tragedy"], min: 0.8 } },
+  { id: "mood-cozy-slice-of-life", kind: "mood", query: "cozy slice of life", minResults: 5, themeShare: { themes: ["Slice of Life"], min: 0.8 }, strongThemeShare: { themes: ["Iyashikei"], min: 0.6 } },
+  { id: "mood-zombie-apocalypse", kind: "mood", query: "zombie apocalypse", minResults: 5, themeShare: { themes: ["Zombie", "Post-Apocalyptic", "Horror"], min: 0.8 }, strongThemeShare: { themes: ["Zombie"], min: 0.8 } },
   { id: "mood-hentai", kind: "mood", query: "hentai" },
 
   // Edge cases: blank, oversized, special characters and injection attempts.

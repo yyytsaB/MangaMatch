@@ -104,7 +104,10 @@ export const BROWSE_GENRES = [
 
 const KEYWORD_THEMES: [RegExp, string[]][] = [
   [/sci[- ]?fi|science[- ]fiction|futuristic|cyberpunk/, ["Sci-Fi"]],
-  [/slice[- ]of[- ]life|cozy|cosy|wholesome|relaxing|heartwarming|iyashikei/, ["Slice of Life"]],
+  [/slice[- ]of[- ]life/, ["Slice of Life"]],
+  // "Cozy" is narrower than Slice of Life (which also holds Goodnight Punpun):
+  // the catalogue's "healing story" tag.
+  [/cozy|cosy|wholesome|relaxing|heartwarming|iyashikei/, ["Iyashikei"]],
   [/rom[- ]?coms?|romantic comed(y|ies)/, ["Romance", "Comedy"]],
   [/romance|romantic|love stor(y|ies)/, ["Romance"]],
   [/comedy|comedies|funny|hilarious/, ["Comedy"]],
@@ -170,21 +173,45 @@ const NEGATION_BEFORE = /\b(no|not|without|less|avoid|avoiding|hate|dislike|don'
 // …and "war-free", "gore free".
 const NEGATION_AFTER = /^[- ]?free\b/;
 
-/** AniList genres/tags a free-text wish asks for, in the order it mentions them. */
-export function inferThemesFromText(text: string): string[] {
-  const lower = text.toLowerCase();
-  const found: { at: number; themes: string[] }[] = [];
+/** Every non-negated theme cue in lower-cased text, with where it sits. */
+function themeCues(lower: string): { at: number; end: number; themes: string[] }[] {
+  const found: { at: number; end: number; themes: string[] }[] = [];
   for (const [pattern, themes] of KEYWORD_THEMES) {
     for (const match of lower.matchAll(new RegExp(`\\b(?:${pattern.source})\\b`, "g"))) {
       const at = match.index;
-      const negated =
-        NEGATION_BEFORE.test(lower.slice(0, at)) || NEGATION_AFTER.test(lower.slice(at + match[0].length));
-      if (!negated) {
-        found.push({ at, themes });
-        break;
-      }
+      const end = at + match[0].length;
+      const negated = NEGATION_BEFORE.test(lower.slice(0, at)) || NEGATION_AFTER.test(lower.slice(end));
+      if (!negated) found.push({ at, end, themes });
     }
   }
-  found.sort((a, b) => a.at - b.at);
-  return [...new Set(found.flatMap(({ themes }) => themes))];
+  return found.sort((a, b) => a.at - b.at);
+}
+
+/** AniList genres/tags a free-text wish asks for, in the order it mentions them. */
+export function inferThemesFromText(text: string): string[] {
+  return [...new Set(themeCues(text.toLowerCase()).flatMap(({ themes }) => themes))];
+}
+
+// Words that carry no title or theme of their own in a search like
+// "a cozy slice of life manga" or "something with zombies".
+const MOOD_FILLER = new Set([
+  "a", "an", "the", "of", "and", "or", "with", "about", "some", "something", "anything",
+  "manga", "manhwa", "manhua", "comic", "comics", "series", "story", "stories", "stuff", "vibes",
+]);
+
+/**
+ * The themes of a search made only of mood words ("sad romance", "cozy
+ * slice of life", "zombie apocalypse"); empty when any word could be part
+ * of a title ("Demon Slayer", "Vampire Knight"), so title search stays in charge.
+ */
+export function moodThemes(text: string): string[] {
+  const lower = text.toLowerCase();
+  const cues = themeCues(lower);
+  if (cues.length === 0) return [];
+  for (const word of lower.matchAll(/[\p{L}\p{N}']+/gu)) {
+    const start = word.index;
+    const end = start + word[0].length;
+    if (!MOOD_FILLER.has(word[0]) && !cues.some((cue) => cue.at <= start && end <= cue.end)) return [];
+  }
+  return inferThemesFromText(text);
 }

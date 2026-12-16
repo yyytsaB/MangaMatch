@@ -17,10 +17,10 @@ export async function GET(req: NextRequest) {
   }
 
   try {
-    const { results, hasNextPage: more } = await searchMangaPage(query, page);
+    const { results, hasNextPage: more, themes } = await searchMangaPage(query, page);
     // Page MAX_CATALOG_PAGE is the deepest a client may ask for.
     const hasNextPage = more && page < MAX_CATALOG_PAGE;
-    return NextResponse.json({ query, page, hasNextPage, results });
+    return NextResponse.json({ query, page, hasNextPage, results, ...(themes ? { themes } : {}) });
   } catch (err) {
     return serverError(err, "Search is unavailable right now. Try again in a moment.");
   }

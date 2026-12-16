@@ -33,6 +33,8 @@ interface ResultRow {
 
 // Each typed query may cost the exact search plus one batched fallback.
 const MAX_UPSTREAM_REQUESTS_PER_PAGE = 2;
+// A tag ranked this high is what the title is about, not a passing element.
+const STRONG_TAG_RANK = 60;
 
 const mode = evalMode();
 const outcomes: CaseResult[] = [];
@@ -115,6 +117,25 @@ async function runCase(testCase: SearchCase): Promise<CaseResult> {
       `${Math.round(min * 100)}% ${themes.join("/")}`,
       results.length > 0 && share >= min,
       `${matching}/${results.length} match`
+    );
+  }
+
+  if (testCase.strongThemeShare) {
+    const { themes, min } = testCase.strongThemeShare;
+    const strong = results.filter((r) => {
+      const raw = session.media.get(r.anilistId) as
+        | { genres?: string[]; tags?: { name: string; rank?: number | null }[] }
+        | undefined;
+      return (
+        (raw?.genres ?? []).some((g) => themes.includes(g)) ||
+        (raw?.tags ?? []).some((t) => themes.includes(t.name) && (t.rank ?? 0) >= STRONG_TAG_RANK)
+      );
+    }).length;
+    const share = results.length ? strong / results.length : 0;
+    check(
+      `${Math.round(min * 100)}% strongly ${themes.join("/")}`,
+      results.length > 0 && share >= min,
+      `${strong}/${results.length} strongly match`
     );
   }
 

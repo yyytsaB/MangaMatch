@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { inferThemesFromText } from "@/lib/genres";
+import { inferThemesFromText, moodThemes } from "@/lib/genres";
 
 describe("inferThemesFromText", () => {
   it.each([
     ["zombie apocalypse with a strong female lead", ["Zombie", "Post-Apocalyptic", "Female Protagonist"]],
-    ["a cozy romcom", ["Slice of Life", "Romance", "Comedy"]],
+    ["a cozy romcom", ["Iyashikei", "Romance", "Comedy"]],
     ["Reincarnated into another world as a villainess", ["Isekai", "Villainess"]],
     ["sci fi with giant robots", ["Sci-Fi", "Mecha"]],
     ["murim cultivation revenge", ["Martial Arts", "Cultivation", "Revenge"]],
@@ -31,4 +31,22 @@ describe("inferThemesFromText", () => {
   it("matches whole words only", () => {
     expect(inferThemesFromText("a scholarly war-free gentle story")).toEqual([]);
   });
+});
+
+describe("moodThemes", () => {
+  it.each([
+    ["sad romance", ["Tragedy", "Romance"]],
+    ["cozy slice of life", ["Iyashikei", "Slice of Life"]],
+    ["Zombie apocalypse manga", ["Zombie", "Post-Apocalyptic"]],
+    ["something with a villainess", ["Villainess"]],
+  ])("reads %j as a mood search", (text, expected) => {
+    expect(moodThemes(text)).toEqual(expected);
+  });
+
+  it.each(["Demon Slayer", "Vampire Knight", "no romance", "solo levling", "", "isekai ojisan"])(
+    "leaves %j to title search (some words aren't mood words)",
+    (text) => {
+      expect(moodThemes(text)).toEqual([]);
+    }
+  );
 });

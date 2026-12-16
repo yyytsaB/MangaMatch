@@ -66,7 +66,7 @@ describe("theme vocabulary matches the catalogue", () => {
 // Mood phrases readers type; each must reach the themes that answer it.
 const INTENTS: [phrase: string, mustInclude: string[]][] = [
   ["sad romance", ["Tragedy", "Romance"]],
-  ["cozy slice of life", ["Slice of Life"]],
+  ["cozy slice of life", ["Iyashikei", "Slice of Life"]],
   ["zombie apocalypse", ["Zombie", "Post-Apocalyptic"]],
   ["reincarnated as a villainess", ["Isekai", "Villainess"]],
   ["boys love", ["Boys' Love"]],

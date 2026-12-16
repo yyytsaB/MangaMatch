@@ -304,6 +304,55 @@ describe("search ranking", () => {
   });
 });
 
+describe("mood searches", () => {
+  function aliasResponse(byAlias: Record<string, unknown[]>) {
+    return jsonResponse({
+      data: Object.fromEntries(Object.entries(byAlias).map(([alias, media]) => [alias, { media }])),
+    });
+  }
+  const yourLie = mediaFixture({ id: 10, title: { romaji: "Shigatsu wa Kimi no Uso", english: "Your Lie in April" }, genres: ["Drama", "Romance"] });
+  const orange = mediaFixture({ id: 11, title: { romaji: "orange", english: "Orange" }, genres: ["Drama", "Romance"] });
+
+  it("answers a mood phrase that matches no title with popular titles carrying its themes, in one extra request", async () => {
+    fetchMock.mockResolvedValueOnce(pageResponse([])).mockResolvedValueOnce(aliasResponse({ themed: [yourLie, orange] }));
+
+    const page = await searchMangaPage("sad romance");
+
+    expect(page).toEqual({ results: [expect.objectContaining({ anilistId: 10 }), expect.objectContaining({ anilistId: 11 })], hasNextPage: false, themes: ["Tragedy", "Romance"] });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    const themed = JSON.parse(String(fetchMock.mock.calls[1][1].body));
+    expect(themed.variables).toEqual({ themeGenres: ["Romance"], themeTags: ["Tragedy"] });
+    expect(themed.query).toMatch(/sort:\s*\[?POPULARITY_DESC/);
+    expect(themed.query).toMatch(/format_in:\s*\[MANGA\]/);
+    expect(themed.query).toContain("isAdult: false");
+    // A tag only answers the mood when the title is really about it.
+    expect(themed.query).toMatch(/minimumTagRank:\s*60/);
+  });
+
+  it("tops up a sparse mood search after its title hits, without repeats", async () => {
+    const walkingCat = mediaFixture({ id: 12, title: { romaji: "The Walking Cat", english: null }, synonyms: ["zombie apocalypse cat"] });
+    fetchMock
+      .mockResolvedValueOnce(pageResponse([walkingCat, yourLie]))
+      .mockResolvedValueOnce(aliasResponse({ themed: [yourLie, orange] }));
+
+    const page = await searchMangaPage("zombie apocalypse");
+
+    expect(page.results.map((r) => r.anilistId)).toEqual([12, 10, 11]);
+    expect(page.themes).toEqual(["Zombie", "Post-Apocalyptic"]);
+    const themed = JSON.parse(String(fetchMock.mock.calls[1][1].body));
+    expect(themed.variables).toEqual({ themeTags: ["Zombie", "Post-Apocalyptic"] });
+  });
+
+  it("leaves title searches with few results alone", async () => {
+    fetchMock.mockResolvedValueOnce(pageResponse([orange]));
+
+    const page = await searchMangaPage("Goodnight Punpun");
+
+    expect(page).toEqual({ results: [expect.objectContaining({ anilistId: 11 })], hasNextPage: false });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe("catalogue pagination", () => {
   function pagedResponse(media: unknown[], hasNextPage: boolean) {
     return jsonResponse({ data: { Page: { pageInfo: { hasNextPage }, media } } });
