@@ -1,6 +1,7 @@
 import Link from "next/link";
 import CategoryChip from "@/components/CategoryChip";
 import CoverImage from "@/components/CoverImage";
+import ChapterStep, { ProgressTrack, progressShare } from "@/components/library/ChapterStep";
 import StatusBadge from "@/components/StatusBadge";
 import { StarIcon, TrashIcon } from "@/components/Icons";
 import { parseList } from "@/lib/manga";
@@ -32,23 +33,34 @@ export function RatingBadge({ rating, className }: { rating: number; className?:
 export default function LibraryGrid({
   manga,
   onRemove,
+  onStepChapter,
 }: {
   manga: SavedManga[];
   onRemove: (manga: SavedManga) => void;
+  onStepChapter?: (manga: SavedManga) => void;
 }) {
   return (
     <ul className={POSTER_GRID}>
       {manga.map((m) => (
         <li key={m.id}>
-          <LibraryPosterCard manga={m} onRemove={onRemove} />
+          <LibraryPosterCard manga={m} onRemove={onRemove} onStepChapter={onStepChapter} />
         </li>
       ))}
     </ul>
   );
 }
 
-function LibraryPosterCard({ manga, onRemove }: { manga: SavedManga; onRemove: (manga: SavedManga) => void }) {
+function LibraryPosterCard({
+  manga,
+  onRemove,
+  onStepChapter,
+}: {
+  manga: SavedManga;
+  onRemove: (manga: SavedManga) => void;
+  onStepChapter?: (manga: SavedManga) => void;
+}) {
   const genres = parseList(manga.genres);
+  const stepping = manga.readingStatus === "reading" && onStepChapter;
 
   return (
     <article
@@ -95,6 +107,13 @@ function LibraryPosterCard({ manga, onRemove }: { manga: SavedManga; onRemove: (
           )}
         </div>
       </Link>
+
+      {stepping && (
+        <div>
+          <ProgressTrack share={progressShare(manga.chaptersRead ?? 0, manga.chapters)} />
+          <ChapterStep manga={manga} onStep={stepping} className="px-3 py-2 pr-12" />
+        </div>
+      )}
 
       <button
         type="button"

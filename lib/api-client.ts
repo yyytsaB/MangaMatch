@@ -29,7 +29,14 @@ export function deleteCategory(categoryId: number): Promise<unknown> {
 
 export function updateManga(
   mangaId: number,
-  patch: { readingStatus?: string; rating?: number | null }
+  patch: {
+    readingStatus?: string;
+    rating?: number | null;
+    chaptersRead?: number;
+    /** Atomic step (e.g. +1), so rapid taps can't overwrite each other. */
+    chaptersReadDelta?: number;
+    notes?: string | null;
+  }
 ): Promise<unknown> {
   return fetchJson(`/api/manga/${mangaId}`, jsonRequest("PATCH", patch));
 }

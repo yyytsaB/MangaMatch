@@ -33,6 +33,7 @@ function icon(name: string, paths: ReactNode) {
 export const SearchIcon = icon("SearchIcon", <><circle cx="11" cy="11" r="8" /><path d="m21 21-4.3-4.3" /></>);
 export const XIcon = icon("XIcon", <><path d="M18 6 6 18" /><path d="m6 6 12 12" /></>);
 export const PlusIcon = icon("PlusIcon", <><path d="M5 12h14" /><path d="M12 5v14" /></>);
+export const MinusIcon = icon("MinusIcon", <path d="M5 12h14" />);
 export const CheckIcon = icon("CheckIcon", <path d="M20 6 9 17l-5-5" />);
 export const StarIcon = icon("StarIcon", <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2" />);
 export const PencilIcon = icon("PencilIcon", <><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z" /><path d="m15 5 4 4" /></>);

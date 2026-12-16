@@ -17,6 +17,9 @@ export interface SavedManga {
   publicationStatus: string | null;
   readingStatus: string;
   rating: number | null;
+  chapters: number | null;
+  /** Reading progress; 0 until the reader logs a chapter. */
+  chaptersRead: number;
   createdAt: string;
   updatedAt: string;
   publishedFrom: string | null;

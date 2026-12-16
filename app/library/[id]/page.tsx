@@ -3,6 +3,8 @@ import { prisma } from "@/lib/db";
 import { notFound } from "next/navigation";
 import CategoryManager from "@/components/CategoryManager";
 import ReadingStatusEditor from "@/components/ReadingStatusEditor";
+import ChapterProgressEditor from "@/components/ChapterProgressEditor";
+import NotesEditor from "@/components/NotesEditor";
 import DeleteMangaButton from "@/components/DeleteMangaButton";
 import RatingEditor from "@/components/RatingEditor";
 import CoverImage from "@/components/CoverImage";
@@ -131,6 +133,13 @@ export default async function MangaDetailPage({
           <section aria-label="Your progress" className={cn(PANEL, "grid gap-6 p-5 md:grid-cols-2")}>
             <ReadingStatusEditor mangaId={manga.id} currentStatus={manga.readingStatus} />
             <RatingEditor mangaId={manga.id} currentRating={manga.rating} />
+            <div className="md:col-span-2">
+              <ChapterProgressEditor mangaId={manga.id} chaptersRead={manga.chaptersRead} totalChapters={manga.chapters} />
+            </div>
+          </section>
+
+          <section aria-label="Notes" className={cn(PANEL, "p-5")}>
+            <NotesEditor mangaId={manga.id} notes={manga.notes} />
           </section>
 
           <dl className={cn(PANEL, "grid grid-cols-2 gap-x-6 gap-y-4 p-5 sm:grid-cols-3")}>

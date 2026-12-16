@@ -13,12 +13,14 @@ const shelf = [
   {
     id: 1, anilistId: 101, title: "Vinland Saga", genres: "Action,Drama", coverUrl: null, synopsis: null,
     publicationStatus: "FINISHED", readingStatus: "reading", rating: 9, publishedFrom: "2005-04-13",
+    chapters: 100, chaptersRead: 12,
     createdAt: "2024-01-03T00:00:00.000Z", updatedAt: "2024-01-03T00:00:00.000Z", siteUrl: null,
     categories: [{ id: 7, name: "Masterpiece", color: "#F472B6" }],
   },
   {
     id: 2, anilistId: 102, title: "Blue Period", genres: "Drama", coverUrl: null, synopsis: null,
     publicationStatus: "RELEASING", readingStatus: "completed", rating: null, publishedFrom: "2017-06-24",
+    chapters: null, chaptersRead: 0,
     createdAt: "2024-01-02T00:00:00.000Z", updatedAt: "2024-01-02T00:00:00.000Z", siteUrl: null,
     categories: [],
   },
@@ -157,5 +159,51 @@ describe("Library page", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Clear filters" }));
     await waitFor(() => expect(screen.getByRole("link", { name: /Blue Period/ })).toBeTruthy());
     expect(lastUrl().search).toBe("");
+  });
+});
+
+describe("Library reading progress", () => {
+  function stubPatch(respond: () => Response) {
+    const patches: Array<{ url: string; body: unknown }> = [];
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+      if (url === "/api/manga/list") return Response.json({ manga: shelf });
+      if (url === "/api/categories") return Response.json({ categories: [] });
+      if (init?.method === "PATCH") {
+        patches.push({ url, body: JSON.parse(String(init.body)) });
+        return respond();
+      }
+      throw new Error(`Unexpected request: ${url}`);
+    }));
+    return patches;
+  }
+
+  it.each(["grid", "list"])("offers a +1 step on reading titles only (%s view)", async (layout) => {
+    window.history.pushState(null, "", `/library?view=${layout}`);
+    render(<LibraryView />);
+
+    expect(await screen.findByRole("button", { name: "Mark chapter 13 of Vinland Saga as read" })).toBeTruthy();
+    expect(screen.getByText("Ch. 12 / 100")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /of Blue Period as read/ })).toBeNull();
+  });
+
+  it("steps progress straight away and saves it as an atomic +1", async () => {
+    const patches = stubPatch(() => Response.json({ success: true, manga: {} }));
+    render(<LibraryView />);
+
+    fireEvent.click(await screen.findByRole("button", { name: "Mark chapter 13 of Vinland Saga as read" }));
+
+    expect(screen.getByText("Ch. 13 / 100")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Mark chapter 14 of Vinland Saga as read" })).toBeTruthy();
+    await waitFor(() => expect(patches).toEqual([{ url: "/api/manga/1", body: { chaptersReadDelta: 1 } }]));
+  });
+
+  it("undoes the step and says so when it can't be saved", async () => {
+    stubPatch(() => Response.json({ error: "nope" }, { status: 500 }));
+    render(<LibraryView />);
+
+    fireEvent.click(await screen.findByRole("button", { name: "Mark chapter 13 of Vinland Saga as read" }));
+
+    expect(await screen.findByText("Couldn’t save your progress. Try again.")).toBeTruthy();
+    expect(screen.getByText("Ch. 12 / 100")).toBeTruthy();
   });
 });

@@ -104,7 +104,12 @@ Confirmed execution order (`3A → 3B → 3C → 3D`, locked via `FOG-3`):
   - [x] *Find similar* on `/library/[id]` → `/recommendations?similarTo=<id>` auto-runs anchored on that title.
   - [x] *(Found in review)* Diverge shared a page counter with Suggest more (skipped the best gems); community picks could include novels; franchise dedup ran before route filters; `Re:`-style titles collapsed to one franchise; Undo could restore into a newer batch; toasts closed under the pointer/focus; "Just dismiss" became permanent without a way back (added **Hidden picks** with Restore); `/api/recommend` now degrades gracefully if the dismissed table is missing. All fixed with regression tests.
   - [x] **[USER MANUAL]** Apply `prisma/migrations/20261125000000_add_dismissed_manga/migration.sql` to Turso before deploying.
-- [ ] **Slice 3B — Reading Progress & Notes:** Track `chaptersRead` with quick `+1` stepper on `"reading"` cards + personal notes field on detail page.
+- [x] **Slice 3B — Reading Progress & Notes:** Track `chaptersRead` with quick `+1` stepper on `"reading"` cards + personal notes field on detail page.
+  - [x] `chaptersRead` (default 0) + `notes` on `Manga`; migration `20261216101414_add_reading_progress_and_notes` is two plain `ALTER TABLE … ADD COLUMN` statements (no table rebuild).
+  - [x] `PATCH /api/manga/[id]` validates `chaptersRead` (0–100000), an atomic `chaptersReadDelta` step (rapid taps can't overwrite each other; clamped at 0), and `notes` (trimmed, ≤ 5000 chars, blank clears). Backups export/restore both.
+  - [x] *Ch. 12 / 120* + **+1** on reading cards (grid footer with a progress hairline, list rows), optimistic with rollback + toast; detail page gets a −/input/+ chapter editor and a notes editor (Save, Ctrl/Cmd+Enter, live "Saved" status). Playwright smoke covers step → reload → edit → reload.
+  - [ ] **[USER MANUAL]** Apply `prisma/migrations/20261216101414_add_reading_progress_and_notes/migration.sql` to Turso before deploying.
+- [x] *(Added — query hardening, 2026-12-16)* Harem theme queried via AniList's real tag (`Female Harem`; plain `Harem` matched nothing); novels kept out of Search/Browse; spoiler/adult tags never shown as chips and *Safe* drops strongly adult-tagged titles; misspelled-search fallback (one aliased request, Dice-ranked); case-insensitive search cache; one entry per series in every pool; free-text preferences mapped to genres/tags for retrieval.
 - [ ] **Slice 3C — Search Pagination & External Import:** Paginated Search/Browse + debounced search + AniList username library import.
 - [ ] **Slice 3D — Optional Accounts:** Auth (Better Auth / Auth.js) with seamless "claim anonymous session library" migration.
 

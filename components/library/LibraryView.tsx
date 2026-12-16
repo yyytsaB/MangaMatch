@@ -24,6 +24,7 @@ import {
   exportLibrary,
   fetchCategories,
   fetchLibrary,
+  updateManga,
   type ImportResult,
 } from "@/lib/api-client";
 import {
@@ -130,6 +131,18 @@ export default function LibraryView() {
       showToast(`Removed “${title}” from your library`, "info");
     } catch {
       showToast("Couldn’t remove that manga. Try again.", "error");
+    }
+  }
+
+  async function stepChapter(target: SavedManga) {
+    const bump = (delta: number) =>
+      setManga((prev) => prev.map((m) => (m.id === target.id ? { ...m, chaptersRead: (m.chaptersRead ?? 0) + delta } : m)));
+    bump(1); // optimistic; the server applies an atomic +1
+    try {
+      await updateManga(target.id, { chaptersReadDelta: 1 });
+    } catch {
+      bump(-1);
+      showToast("Couldn’t save your progress. Try again.", "error");
     }
   }
 
@@ -274,9 +287,9 @@ export default function LibraryView() {
                     Try a different status, genre, or search term.
                   </EmptyState>
                 ) : view.view === "grid" ? (
-                  <LibraryGrid manga={visible} onRemove={setRemoving} />
+                  <LibraryGrid manga={visible} onRemove={setRemoving} onStepChapter={stepChapter} />
                 ) : (
-                  <LibraryList manga={visible} onRemove={setRemoving} />
+                  <LibraryList manga={visible} onRemove={setRemoving} onStepChapter={stepChapter} />
                 )}
               </div>
             )

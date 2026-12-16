@@ -146,6 +146,37 @@ test("find similar: one click from a title, then hide a pick for good", async ({
   expect(after.dismissed).toEqual([]);
 });
 
+test("progress: step a reading title, then log chapters and notes on its page", async ({ page }) => {
+  const patched = () =>
+    page.waitForResponse((res) => /\/api\/manga\/\d+$/.test(res.url()) && res.request().method() === "PATCH");
+  await page.goto("/library");
+
+  const step = patched();
+  await page.getByRole("button", { name: "Mark chapter 1 of Omniscient Reader as read" }).click();
+  await expect(page.getByRole("button", { name: "Mark chapter 2 of Omniscient Reader as read" })).toBeVisible();
+  expect((await step).ok()).toBe(true);
+
+  await page.reload();
+  await expect(page.getByRole("button", { name: "Mark chapter 2 of Omniscient Reader as read" })).toBeVisible();
+
+  await page.getByRole("link", { name: /Omniscient Reader/ }).click();
+  const chapters = page.getByRole("spinbutton", { name: "Chapters read" });
+  await expect(chapters).toHaveValue("1");
+  const typed = patched();
+  await chapters.fill("42");
+  await chapters.press("Enter");
+  expect((await typed).ok()).toBe(true);
+
+  const notes = page.getByRole("textbox", { name: "Your notes" });
+  await notes.fill("Stopped before the seventh scenario.");
+  await page.getByRole("button", { name: "Save notes" }).click();
+  await expect(page.getByText("Saved", { exact: true })).toBeVisible();
+
+  await page.reload();
+  await expect(chapters).toHaveValue("42");
+  await expect(notes).toHaveValue("Stopped before the seventh scenario.");
+});
+
 test("backup: export, remove a title, then import it back", async ({ page }, testInfo) => {
   await page.goto("/library");
   await expect(page.getByRole("link", { name: /Omniscient Reader/ })).toBeVisible();

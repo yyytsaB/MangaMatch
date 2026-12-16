@@ -19,6 +19,8 @@ function manga(overrides: Partial<SavedManga> & { id: number }): SavedManga {
     publicationStatus: null,
     readingStatus: "planning",
     rating: null,
+    chapters: null,
+    chaptersRead: 0,
     createdAt: "2020-01-01T00:00:00.000Z",
     updatedAt: "2020-01-01T00:00:00.000Z",
     publishedFrom: null,
