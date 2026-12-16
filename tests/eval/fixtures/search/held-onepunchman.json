@@ -1,0 +1,4 @@
+{"caseId":"held-onepunchman","recordedAt":"2026-12-16","exchanges":[
+{"key":"7b4e8fb83004f856","variables":{"search":"onepunchman","page":1},"status":200,"body":{"data":{"Page":{"pageInfo":{"hasNextPage":false},"media":[]}}}},
+{"key":"066123805580a1a9","variables":{"s0":"onepunc","s1":"onepun"},"status":200,"body":{"data":{"v0":{"media":[]},"v1":{"media":[]}}}}
+]}

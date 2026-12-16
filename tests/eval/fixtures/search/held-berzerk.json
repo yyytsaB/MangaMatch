@@ -1,0 +1,4 @@
+{"caseId":"held-berzerk","recordedAt":"2026-12-16","exchanges":[
+{"key":"00fb7642e3f5b04a","variables":{"search":"berzerk","page":1},"status":200,"body":{"data":{"Page":{"pageInfo":{"hasNextPage":false},"media":[]}}}},
+{"key":"1e29d2b972d1d10e","variables":{"s0":"berze","s1":"berz"},"status":200,"body":{"data":{"v0":{"media":[]},"v1":{"media":[]}}}}
+]}

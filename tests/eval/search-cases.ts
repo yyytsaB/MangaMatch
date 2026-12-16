@@ -14,7 +14,8 @@ export type SearchCaseKind =
   | "punctuation"
   | "abbreviation"
   | "mood"
-  | "edge";
+  | "edge"
+  | "held-out";
 
 export interface SearchCase {
   /** Stable slug; also the fixture file name. */
@@ -153,6 +154,30 @@ export const SEARCH_CASES: SearchCase[] = [
   { id: "mood-cozy-slice-of-life", kind: "mood", query: "cozy slice of life", minResults: 5, themeShare: { themes: ["Slice of Life"], min: 0.8 }, strongThemeShare: { themes: ["Iyashikei"], min: 0.6 } },
   { id: "mood-zombie-apocalypse", kind: "mood", query: "zombie apocalypse", minResults: 5, themeShare: { themes: ["Zombie", "Post-Apocalyptic", "Horror"], min: 0.8 }, strongThemeShare: { themes: ["Zombie"], min: 0.8 } },
   { id: "mood-hentai", kind: "mood", query: "hentai" },
+
+  // Held out: added after the fixes above, to check they generalise rather
+  // than fit the cases they were designed against.
+  { id: "held-atack-on-titan", kind: "held-out", query: "atack on titan", expect: top("Attack on Titan", ATTACK_ON_TITAN) },
+  { id: "held-jujutsu-kaisn", kind: "held-out", query: "jujutsu kaisn", expect: top("Jujutsu Kaisen", JUJUTSU_KAISEN) },
+  { id: "held-tokyo-goul", kind: "held-out", query: "tokyo goul", expect: top("Tokyo Ghoul", 63327) },
+  { id: "held-bluelock", kind: "held-out", query: "bluelock", expect: top("Blue Lock", 106130) },
+  { id: "held-onepunchman", kind: "held-out", query: "onepunchman", expect: top("One-Punch Man", ONE_PUNCH_MAN), knownGap: "The title is hyphenated (\"One-Punch\"), so neither prefix retry (\"onepunc\", \"onepun\") starts a title word." },
+  { id: "held-slamdunk", kind: "held-out", query: "slamdunk", expect: top("Slam Dunk", 30051) },
+  { id: "held-sakamoto-dayz", kind: "held-out", query: "sakamoto dayz", expect: top("Sakamoto Days", 125828) },
+  { id: "held-dandandan", kind: "held-out", query: "dandandan", expect: top("Dandadan", 132029), knownGap: "Exact search leads with an obscure \"Dandan\"; ranking only lifts titles containing the typed phrase." },
+  { id: "held-spy-x-famly", kind: "held-out", query: "spy x famly", expect: top("Spy x Family", SPY_X_FAMILY) },
+  { id: "held-naruot", kind: "held-out", query: "naruot", expect: top("Naruto", 30011), knownGap: "Transposed letters in a 6-letter word: too short for prefix retries, and no other word to fall back on." },
+  { id: "held-vagabound", kind: "held-out", query: "vagabound", expect: top("Vagabond", VAGABOND) },
+  { id: "held-monstr", kind: "held-out", query: "monstr", expect: top("Monster", MONSTER), knownGap: "Exact search finds one unrelated title, so the typo fallback never runs." },
+  { id: "held-berzerk", kind: "held-out", query: "berzerk", expect: top("Berserk", BERSERK), knownGap: "A substituted letter early in a single word; the prefixes tried (\"berze\", \"berz\") start no title." },
+  { id: "held-dress-up-darling", kind: "held-out", query: "my dress up darling", expect: top("My Dress-Up Darling", 101583) },
+  { id: "held-kagurabachi", kind: "held-out", query: "Kagurabachi", expect: top("Kagurabachi", 169355) },
+  { id: "held-bleach", kind: "held-out", query: "bleach", expect: top("Bleach", 30012) },
+  { id: "held-gachiakuta", kind: "held-out", query: "gachiakuta", expect: top("Gachiakuta", 144946) },
+  { id: "held-akira", kind: "held-out", query: "Akira", expect: top("Akira", 30664) },
+  { id: "held-time-loop-mystery", kind: "held-out", query: "time loop mystery", minResults: 5, strongThemeShare: { themes: ["Time Loop"], min: 0.6 } },
+  { id: "held-cooking-manga", kind: "held-out", query: "cooking manga", minResults: 5, strongThemeShare: { themes: ["Food"], min: 0.6 } },
+  { id: "held-vampire-romance", kind: "held-out", query: "vampire romance", minResults: 5, strongThemeShare: { themes: ["Vampire"], min: 0.6 } },
 
   // Edge cases: blank, oversized, special characters and injection attempts.
   { id: "edge-empty", kind: "edge", query: "", status: 400 },
