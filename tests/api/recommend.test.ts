@@ -313,6 +313,16 @@ describe("POST /api/recommend", () => {
     ).toEqual(["Safe"]);
   });
 
+  it("drops community picks with adult-flagged themes when contentRating is 'safe'", async () => {
+    findMany.mockResolvedValueOnce([{ anilistId: 999, title: "Base", genres: "", synopsis: null }]);
+    getMediaRecommendations.mockResolvedValue([manga({ anilistId: 2, matureThemes: true }), manga({ anilistId: 3 })]);
+    getCandidatePool.mockResolvedValue([]);
+
+    await POST(request({ baseMangaIds: [3], contentRating: "safe" }));
+
+    expect(rankCandidates.mock.calls[0][0].map((c: MangaResult) => c.anilistId)).toEqual([3]);
+  });
+
   it.each([["any", [2, 1]], ["mature", [1]]] as const)(
     "applies %s to both community and catalog candidates", async (contentRating, expected) => {
       findMany.mockResolvedValueOnce([{ anilistId: 999, title: "Base", genres: "", synopsis: null }]);

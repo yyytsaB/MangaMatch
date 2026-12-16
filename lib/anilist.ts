@@ -15,6 +15,8 @@ export interface MangaResult {
   volumes: number | null;
   score: number | null; // normalized to a /10 scale
   siteUrl: string | null; // link to the full AniList page
+  /** Carries strong adult-flagged themes (or nudity) despite a non-adult rating. */
+  matureThemes?: boolean;
 }
 
 interface AniListDate {
@@ -31,7 +33,13 @@ interface AniListMedia {
   siteUrl: string | null;
   title: { romaji: string | null; english: string | null };
   genres: string[] | null;
-  tags?: { name: string; rank?: number | null }[] | null;
+  tags?: {
+    name: string;
+    rank?: number | null;
+    isAdult?: boolean | null;
+    isMediaSpoiler?: boolean | null;
+    isGeneralSpoiler?: boolean | null;
+  }[] | null;
   coverImage: { extraLarge: string | null; large: string | null } | null;
   description: string | null;
   status: string | null;
@@ -54,7 +62,7 @@ const MEDIA_FIELDS = `
   siteUrl
   title { romaji english }
   genres
-  tags { name rank }
+  tags { name rank isAdult isMediaSpoiler isGeneralSpoiler }
   coverImage { extraLarge large }
   description(asHtml: false)
   status
@@ -71,7 +79,7 @@ const MEDIA_FIELDS = `
 const SEARCH_QUERY = `
 query ($search: String) {
   Page(perPage: 10) {
-    media(search: $search, type: MANGA, sort: SEARCH_MATCH, isAdult: false, genre_not_in: ["Hentai"]) {
+    media(search: $search, type: MANGA, sort: SEARCH_MATCH, isAdult: false, genre_not_in: ["Hentai"], format_not_in: [NOVEL]) {
       ${MEDIA_FIELDS}
     }
   }
@@ -81,7 +89,7 @@ query ($search: String) {
 const BROWSE_QUERY = `
 query ($sort: [MediaSort], $genre: String) {
   Page(perPage: 10) {
-    media(type: MANGA, sort: $sort, genre: $genre, isAdult: false, genre_not_in: ["Hentai"]) {
+    media(type: MANGA, sort: $sort, genre: $genre, isAdult: false, genre_not_in: ["Hentai"], format_not_in: [NOVEL]) {
       ${MEDIA_FIELDS}
     }
   }
@@ -114,18 +122,29 @@ function stripHtml(html: string | null): string | null {
   return html.replace(/<[^>]*>/g, "").trim();
 }
 
+// Tags at or above this rank are relevant enough to show as theme chips.
+const RELEVANT_TAG_RANK = 40;
+// Not adult-flagged on AniList, but still not "Safe / All Ages".
+const MATURE_TAGS = ["Nudity"];
+
 function mapMediaToResult(item: AniListMedia): MangaResult {
   const authors =
     item.staff?.edges
       ?.filter((e) => ["Story & Art", "Story", "Art"].includes(e.role))
       .map((e) => e.node.name.full) ?? [];
 
-  const matchedTags = (item.tags ?? []).flatMap((t) => {
+  const tags = item.tags ?? [];
+  const matchedTags = tags.flatMap((t) => {
+    // Spoiler and adult tags never become visible chips.
+    if (t.isAdult || t.isMediaSpoiler || t.isGeneralSpoiler) return [];
     const theme = themeForTag(t.name);
     const names = theme ? [theme] : [];
-    if ((t.rank ?? 0) >= 40 && t.name !== theme) names.push(t.name);
+    if ((t.rank ?? 0) >= RELEVANT_TAG_RANK && t.name !== theme) names.push(t.name);
     return names;
   });
+  const matureThemes = tags.some(
+    (t) => (t.isAdult || MATURE_TAGS.includes(t.name)) && (t.rank ?? 0) >= RELEVANT_TAG_RANK
+  );
   const combinedGenres = Array.from(
     new Set([...(item.genres ?? []), ...matchedTags])
   );
@@ -144,6 +163,7 @@ function mapMediaToResult(item: AniListMedia): MangaResult {
     volumes: item.volumes ?? null,
     score: item.averageScore ? item.averageScore / 10 : null,
     siteUrl: item.siteUrl ?? null,
+    ...(matureThemes ? { matureThemes } : {}),
   };
 }
 
@@ -217,8 +237,12 @@ const CATALOG_CACHE_TTL_MS = 60_000;
 const MAX_CATALOG_CACHE_ENTRIES = 128;
 const catalogCache = new Map<string, { expiresAt: number; results: MangaResult[] }>();
 
-async function fetchCachedCatalog(query: string, variables: Record<string, unknown>): Promise<MangaResult[]> {
-  const key = JSON.stringify([query, variables]);
+async function fetchCachedCatalog(
+  query: string,
+  variables: Record<string, unknown>,
+  cacheVariables: Record<string, unknown> = variables
+): Promise<MangaResult[]> {
+  const key = JSON.stringify([query, cacheVariables]);
   const cached = catalogCache.get(key);
   if (cached && cached.expiresAt > Date.now()) return cached.results;
 
@@ -233,8 +257,9 @@ async function fetchCachedCatalog(query: string, variables: Record<string, unkno
 }
 
 export async function searchManga(query: string): Promise<MangaResult[]> {
-  const search = query.trim();
-  return search ? fetchCachedCatalog(SEARCH_QUERY, { search }) : [];
+  const search = query.trim().replace(/\s+/g, " ");
+  // AniList search ignores case, so "Berserk" and "berserk " share an entry.
+  return search ? fetchCachedCatalog(SEARCH_QUERY, { search }, { search: search.toLowerCase() }) : [];
 }
 
 export type BrowseSort = "trending" | "popular" | "top-rated";
@@ -439,7 +464,7 @@ export async function getCandidatePool(
       const item = batch[i];
       if (!item || seen.has(item.id)) continue;
       const candidate = mapMediaToResult(item);
-      if (!matchesContentRating(candidate.genres, contentRating)) continue;
+      if (!matchesContentRating(candidate.genres, contentRating, candidate.matureThemes)) continue;
       // Score-sorted low-popularity results are crowded by one-shots and
       // specials; one-per-franchise is applied by the caller after its
       // own filters, so a filtered-out entry can't claim the slot.

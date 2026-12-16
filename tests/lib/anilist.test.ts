@@ -194,6 +194,34 @@ describe("searchManga", () => {
     expect(fetchMock).toHaveBeenCalledTimes(3);
   });
 
+  it("shares one cache entry across case and spacing variants of the same term", async () => {
+    await searchManga("Berserk");
+    await searchManga("  berserk ");
+    await searchManga("BERSERK");
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps light novels out of search results", async () => {
+    await searchManga("overlord");
+    expect(calls[0].query).toMatch(/format_not_in:\s*\[NOVEL\]/);
+  });
+
+  it("never surfaces spoiler or adult tags as genre chips", async () => {
+    fetchMock.mockResolvedValueOnce(pageResponse([mediaFixture({
+      tags: [
+        { name: "Gore", rank: 90 },
+        { name: "Time Skip", rank: 80, isMediaSpoiler: true },
+        { name: "Tragedy", rank: 70, isGeneralSpoiler: true },
+        { name: "Large Breasts", rank: 60, isAdult: true },
+      ],
+    })]));
+
+    const [result] = await searchManga("berserk");
+
+    expect(result.genres).toEqual(["Action", "Drama", "Gore"]);
+    expect(result.matureThemes).toBe(true);
+  });
+
   it("sets a fresh deadline for every upstream attempt", async () => {
     vi.useFakeTimers();
     const timeout = vi.spyOn(AbortSignal, "timeout");
@@ -226,6 +254,11 @@ describe("getBrowseManga", () => {
     expect(calls[0].variables.genre).toBe("Romance");
     expect(calls[1].variables.genre).toBeNull();
     expect(calls).toHaveLength(2);
+  });
+
+  it("keeps light novels out of browse tabs", async () => {
+    await getBrowseManga("popular");
+    expect(calls[0].query).toMatch(/format_not_in:\s*\[NOVEL\]/);
   });
 
   it("caches browse by sort and genre, but not after the TTL", async () => {
@@ -429,6 +462,19 @@ describe("getCandidatePool", () => {
 
     expect(results.map((r) => r.anilistId)).toEqual([1]);
   });
+
+  it.each([["safe", [1]], ["any", [1, 2]]] as const)(
+    "%s content keeps titles carrying adult-flagged themes out of the pool", async (contentRating, expected) => {
+      fetchMock.mockResolvedValue(pageResponse([
+        mediaFixture({ id: 1, tags: [{ name: "Nudity", rank: 10 }, { name: "Rape", rank: 20, isAdult: true }] }),
+        mediaFixture({ id: 2, tags: [{ name: "Nudity", rank: 55 }] }),
+      ]));
+
+      const pool = await getCandidatePool({ ...baseFilters, contentRating });
+
+      expect(pool.map((m) => m.anilistId)).toEqual(expected);
+    }
+  );
 
   it("queries Harem through AniList's real tag name (there is no plain 'Harem' tag)", async () => {
     await getCandidatePool({ ...baseFilters, genres: ["Harem"] });

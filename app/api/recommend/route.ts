@@ -138,7 +138,7 @@ export async function POST(req: NextRequest) {
       if (seen.has(manga.anilistId) ||
           !matchesCompletionStatus(manga.status, completionStatus) ||
           !matchesChapterLength(manga.chapters, chapterLength) ||
-          !matchesContentRating(manga.genres, contentRating)) continue;
+          !matchesContentRating(manga.genres, contentRating, manga.matureThemes)) continue;
       if (diverge) {
         const franchise = franchiseKey(manga.title);
         if (franchises.has(franchise)) continue;

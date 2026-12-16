@@ -21,10 +21,14 @@ export const CONTENT_RATING_OPTIONS = [
   { value: "mature", label: "Mature" },
 ];
 
-export function matchesContentRating(genres: readonly string[], contentRating = "any"): boolean {
+export function matchesContentRating(
+  genres: readonly string[],
+  contentRating = "any",
+  matureThemes = false
+): boolean {
   if (genres.includes("Hentai")) return false;
   const ecchi = genres.includes("Ecchi");
-  if (contentRating === "safe") return !ecchi;
+  if (contentRating === "safe") return !ecchi && !matureThemes;
   if (contentRating === "mature") return ecchi;
   return true;
 }
