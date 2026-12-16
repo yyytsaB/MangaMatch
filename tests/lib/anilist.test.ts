@@ -4,6 +4,8 @@ let searchManga: typeof anilist.searchManga;
 let getBrowseManga: typeof anilist.getBrowseManga;
 let getMediaRecommendations: typeof anilist.getMediaRecommendations;
 let getCandidatePool: typeof anilist.getCandidatePool;
+let searchMangaPage: typeof anilist.searchMangaPage;
+let getBrowsePage: typeof anilist.getBrowsePage;
 
 interface FetchCall {
   url: string;
@@ -57,7 +59,7 @@ let fetchMock: ReturnType<typeof vi.fn>;
 beforeEach(async () => {
   vi.resetModules();
   anilist = await import("@/lib/anilist");
-  ({ searchManga, getBrowseManga, getMediaRecommendations, getCandidatePool } = anilist);
+  ({ searchManga, getBrowseManga, getMediaRecommendations, getCandidatePool, searchMangaPage, getBrowsePage } = anilist);
   calls = [];
   fetchMock = vi.fn(async (url: string, init: RequestInit) => {
     const body = JSON.parse(String(init.body));
@@ -86,7 +88,7 @@ describe("searchManga", () => {
 
     expect(calls).toHaveLength(1);
     expect(calls[0].url).toBe("https://graphql.anilist.co");
-    expect(calls[0].variables).toEqual({ search: "berserk" });
+    expect(calls[0].variables).toEqual({ search: "berserk", page: 1 });
     expect(calls[0].query).toContain("isAdult: false");
     expect(results).toEqual([
       {
@@ -233,6 +235,54 @@ describe("searchManga", () => {
 
     expect(timeout).toHaveBeenCalledTimes(2);
     expect(fetchMock.mock.calls.map(([, init]) => init.signal)).toEqual(timeout.mock.results.map(({ value }) => value));
+  });
+});
+
+describe("catalogue pagination", () => {
+  function pagedResponse(media: unknown[], hasNextPage: boolean) {
+    return jsonResponse({ data: { Page: { pageInfo: { hasNextPage }, media } } });
+  }
+
+  it("fetches a later search page and reports whether more remain", async () => {
+    fetchMock.mockResolvedValueOnce(pagedResponse([mediaFixture({ id: 5 })], true));
+
+    const page = await searchMangaPage("berserk", 2);
+
+    expect(JSON.parse(String(fetchMock.mock.calls[0][1].body)).variables).toEqual({ search: "berserk", page: 2 });
+    expect(page).toEqual({ results: [expect.objectContaining({ anilistId: 5 })], hasNextPage: true });
+  });
+
+  it("asks AniList for page info and 20 titles per page", async () => {
+    await searchMangaPage("berserk");
+    await getBrowsePage("trending");
+
+    for (const call of calls) {
+      expect(call.query).toContain("pageInfo { hasNextPage }");
+      expect(call.query).toContain("perPage: 20");
+    }
+  });
+
+  it("only falls back on typos for the first page", async () => {
+    fetchMock.mockResolvedValueOnce(pagedResponse([], false));
+
+    expect(await searchMangaPage("solo levling", 2)).toEqual({ results: [], hasNextPage: false });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("pages browse tabs and caches each page separately", async () => {
+    fetchMock.mockResolvedValue(pagedResponse([mediaFixture()], true));
+
+    await getBrowsePage("popular", "Romance", 1);
+    await getBrowsePage("popular", "Romance", 2);
+    const again = await getBrowsePage("popular", "Romance", 2);
+
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock.mock.calls.map(([, init]) => JSON.parse(String(init.body)).variables.page)).toEqual([1, 2]);
+    expect(again.hasNextPage).toBe(true);
+  });
+
+  it("treats missing page info as the last page", async () => {
+    expect((await getBrowsePage("trending")).hasNextPage).toBe(false);
   });
 });
 

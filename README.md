@@ -13,7 +13,7 @@ No account needed: each browser gets an anonymous session, and a starter shelf i
 - **Library** — poster grid or compact list, filters for reading status, category, and genre, in-library title search, and six sort orders. Filters, search, sort, and layout live in the URL, so Back from a title (or a shared link) returns to the exact same shelf. On phones the filters move into a slide-over drawer.
 - **Reading progress & notes** — titles you're reading show *Ch. 12 / 120* with a one-tap **+1** on every library card and row; the title page has a chapter counter (type a number or step it) and a private notes field.
 - **Title pages** — reading status, a 1–10 rating, colour-coded categories, publication metadata, synopsis, quick links to online readers, and a one-click **Find similar**.
-- **Search & browse** — title search plus Trending / Most popular / Top rated tabs with a genre filter (light novels are left out). Misspelled searches ("solo levling", "hunterxhunter") retry corrected terms and keep only close title matches. Titles already on your shelf show as *In library*.
+- **Search & browse** — title search plus Trending / Most popular / Top rated tabs with a genre filter (light novels are left out), 20 titles at a time with **Load more**. Misspelled searches ("solo levling", "hunterxhunter") retry corrected terms and keep only close title matches. Titles already on your shelf show as *In library*.
 - **Recommendations** — a three-step flow: pick genres, themes, completion status, length, content rating, and free-text extra preferences; optionally anchor on favourites from your library; then get five picks, each with a *Why this matches you* rationale. Your own ratings are used automatically: titles you rated 8–10 steer picks toward them, titles you rated 1–4 steer away. Save a pick, mark it as already read (saved as *Completed*), mark it *Not interested* (never suggested again — with Undo, and restorable any time from **Hidden picks**), ask for more, or ask for **something different** — lesser-known, highly rated hidden gems.
 - **Backup & restore** — export your library (including progress and notes) and categories as JSON, then import it later in *Merge & update* or *Replace library* mode.
 
@@ -125,7 +125,7 @@ e2e/                       Playwright smoke tests
 ## Known Limitations
 
 - Anonymous sessions only: your library lives with the session cookie in one browser. Use **Export** to move it elsewhere (optional accounts are planned in `ROADMAP.md`).
-- Search and browse show a single page of results.
+- Search and Browse load 20 titles at a time (**Load more**, up to page 50); search runs on submit rather than as you type.
 - Content rating is based on AniList genres and tags, not a per-chapter rating.
 - Covers load straight from AniList's CDN (lazy-loaded, with a title fallback if one fails).
 - Recommendations need a `GEMINI_API_KEY`; everything else works without one.

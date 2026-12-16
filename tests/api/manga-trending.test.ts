@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 
-const getBrowseManga = vi.fn();
+const getBrowsePage = vi.fn();
 vi.mock("@/lib/anilist", () => ({
-  getBrowseManga: (sort: string, genre?: string) => getBrowseManga(sort, genre),
+  getBrowsePage: (sort: string, genre: string | undefined, page: number) => getBrowsePage(sort, genre, page),
 }));
 
 const { GET } = await import("@/app/api/manga/trending/route");
@@ -13,22 +13,22 @@ function request(url: string) {
 }
 
 beforeEach(() => {
-  getBrowseManga.mockResolvedValue([{ anilistId: 1, title: "Berserk" }]);
+  getBrowsePage.mockResolvedValue({ results: [{ anilistId: 1, title: "Berserk" }], hasNextPage: true });
   vi.spyOn(console, "error").mockImplementation(() => {});
 });
 
 afterEach(() => {
   vi.restoreAllMocks();
-  getBrowseManga.mockReset();
+  getBrowsePage.mockReset();
 });
 
 describe("GET /api/manga/trending", () => {
   it("defaults to the trending sort with no genre", async () => {
     const res = await GET(request("/api/manga/trending"));
 
-    expect(getBrowseManga).toHaveBeenCalledWith("trending", undefined);
+    expect(getBrowsePage).toHaveBeenCalledWith("trending", undefined, 1);
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ results: [{ anilistId: 1, title: "Berserk" }] });
+    expect(await res.json()).toEqual({ page: 1, hasNextPage: true, results: [{ anilistId: 1, title: "Berserk" }] });
   });
 
   it.each(["trending", "popular", "top-rated"])(
@@ -38,10 +38,23 @@ describe("GET /api/manga/trending", () => {
         request(`/api/manga/trending?sort=${sort}&genre=Romance`)
       );
 
-      expect(getBrowseManga).toHaveBeenCalledWith(sort, "Romance");
+      expect(getBrowsePage).toHaveBeenCalledWith(sort, "Romance", 1);
       expect(res.status).toBe(200);
     }
   );
+
+  it("forwards a requested page", async () => {
+    await GET(request("/api/manga/trending?sort=popular&page=2"));
+
+    expect(getBrowsePage).toHaveBeenCalledWith("popular", undefined, 2);
+  });
+
+  it.each(["0", "x", "51"])("400s on the invalid page %j", async (page) => {
+    const res = await GET(request(`/api/manga/trending?page=${page}`));
+
+    expect(res.status).toBe(400);
+    expect(getBrowsePage).not.toHaveBeenCalled();
+  });
 
   it("400s on an unknown sort without hitting AniList", async () => {
     const res = await GET(request("/api/manga/trending?sort=bogus"));
@@ -50,12 +63,12 @@ describe("GET /api/manga/trending", () => {
     expect(await res.json()).toEqual({
       error: "sort must be one of: trending, popular, top-rated",
     });
-    expect(getBrowseManga).not.toHaveBeenCalled();
+    expect(getBrowsePage).not.toHaveBeenCalled();
   });
 
   it("500s with a plain-language message, keeping upstream errors out of the response", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
-    getBrowseManga.mockRejectedValue(new Error("AniList API error: 503"));
+    getBrowsePage.mockRejectedValue(new Error("AniList API error: 503"));
 
     const res = await GET(request("/api/manga/trending"));
 

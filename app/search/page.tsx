@@ -18,6 +18,44 @@ import { toggleSetItem } from "@/lib/manga";
 import type { Category } from "@/lib/types";
 import { CONTAINER, ICON_BUTTON, INPUT, LABEL, POSTER_GRID, buttonClass, cn, pillClass } from "@/lib/ui";
 
+interface CatalogResponse {
+  results?: MangaResult[];
+  hasNextPage?: boolean;
+}
+
+interface LoadedPages {
+  items: MangaResult[];
+  page: number;
+  hasNextPage: boolean;
+}
+
+/** Appends a page, skipping titles already shown (AniList pages can shift). */
+function appendPage(items: MangaResult[], next: MangaResult[] = []): MangaResult[] {
+  const seen = new Set(items.map((manga) => manga.anilistId));
+  return [...items, ...next.filter((manga) => !seen.has(manga.anilistId))];
+}
+
+function browseUrl(sort: BrowseSort, genre: string, page: number): string {
+  const params = new URLSearchParams({ sort });
+  if (genre !== "All") params.set("genre", genre);
+  if (page > 1) params.set("page", String(page));
+  return `/api/manga/trending?${params.toString()}`;
+}
+
+function searchUrl(query: string, page: number): string {
+  return `/api/manga/search?q=${encodeURIComponent(query)}${page > 1 ? `&page=${page}` : ""}`;
+}
+
+function LoadMoreButton({ loading, onClick }: { loading: boolean; onClick: () => void }) {
+  return (
+    <div className="mt-8 flex justify-center">
+      <button type="button" onClick={onClick} disabled={loading} className={buttonClass("secondary", "md")}>
+        {loading ? "Loading…" : "Load more"}
+      </button>
+    </div>
+  );
+}
+
 const BROWSE_TABS: { value: BrowseSort; label: string; Icon: typeof TrendingIcon }[] = [
   { value: "trending", label: "Trending", Icon: TrendingIcon },
   { value: "popular", label: "Most popular", Icon: HeartIcon },
@@ -28,7 +66,10 @@ export default function SearchPage() {
   const [query, setQuery] = useState("");
   const [submittedQuery, setSubmittedQuery] = useState("");
   const [results, setResults] = useState<MangaResult[]>([]);
+  const [searchPage, setSearchPage] = useState(1);
+  const [searchHasMore, setSearchHasMore] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [addedIds, setAddedIds] = useState<Set<number>>(new Set());
   const [hasSearched, setHasSearched] = useState(false);
@@ -60,24 +101,26 @@ export default function SearchPage() {
 
   const [browseTab, setBrowseTab] = useState<BrowseSort>("trending");
   const [browseGenre, setBrowseGenre] = useState("All");
-  const [browseCache, setBrowseCache] = useState<Record<string, MangaResult[]>>({});
+  const [browseCache, setBrowseCache] = useState<Record<string, LoadedPages>>({});
   const [browseError, setBrowseError] = useState<string | null>(null);
 
   const browseKey = `${browseTab}-${browseGenre}`;
-  const browseResults = browseCache[browseKey];
+  const browseEntry = browseCache[browseKey];
+  const browseResults = browseEntry?.items;
   const browseLoading = !browseResults && !browseError;
 
   useEffect(() => {
     if (browseResults) return;
 
     const controller = new AbortController();
-    const params = new URLSearchParams({ sort: browseTab });
-    if (browseGenre !== "All") params.set("genre", browseGenre);
 
-    fetchJson<{ results: MangaResult[] }>(`/api/manga/trending?${params.toString()}`, { signal: controller.signal })
+    fetchJson<CatalogResponse>(browseUrl(browseTab, browseGenre, 1), { signal: controller.signal })
       .then((data) => {
         if (!controller.signal.aborted) {
-          setBrowseCache((prev) => ({ ...prev, [browseKey]: data.results ?? [] }));
+          setBrowseCache((prev) => ({
+            ...prev,
+            [browseKey]: { items: data.results ?? [], page: 1, hasNextPage: data.hasNextPage === true },
+          }));
         }
       })
       .catch((err) => {
@@ -89,6 +132,44 @@ export default function SearchPage() {
     return () => controller.abort();
   }, [browseKey, browseResults, browseTab, browseGenre]);
 
+  async function loadMoreBrowse() {
+    if (!browseEntry || loadingMore) return;
+    const key = browseKey;
+    const nextPage = browseEntry.page + 1;
+    setLoadingMore(true);
+    try {
+      const data = await fetchJson<CatalogResponse>(browseUrl(browseTab, browseGenre, nextPage));
+      setBrowseCache((prev) => {
+        const current = prev[key];
+        if (!current) return prev;
+        return {
+          ...prev,
+          [key]: { items: appendPage(current.items, data.results), page: nextPage, hasNextPage: data.hasNextPage === true },
+        };
+      });
+    } catch {
+      showToast("Couldn’t load more titles. Try again.", "error");
+    } finally {
+      setLoadingMore(false);
+    }
+  }
+
+  async function loadMoreResults() {
+    if (loadingMore) return;
+    const nextPage = searchPage + 1;
+    setLoadingMore(true);
+    try {
+      const data = await fetchJson<CatalogResponse>(searchUrl(submittedQuery, nextPage));
+      setResults((prev) => appendPage(prev, data.results));
+      setSearchPage(nextPage);
+      setSearchHasMore(data.hasNextPage === true);
+    } catch {
+      showToast("Couldn’t load more results. Try again.", "error");
+    } finally {
+      setLoadingMore(false);
+    }
+  }
+
   async function handleSearch(e: React.FormEvent) {
     e.preventDefault();
     const trimmed = query.trim();
@@ -98,10 +179,13 @@ export default function SearchPage() {
     setError(null);
     setHasSearched(true);
     setSubmittedQuery(trimmed);
+    setSearchPage(1);
+    setSearchHasMore(false);
 
     try {
-      const data = await fetchJson<{ results: MangaResult[] }>(`/api/manga/search?q=${encodeURIComponent(trimmed)}`);
-      setResults(data.results);
+      const data = await fetchJson<CatalogResponse>(searchUrl(trimmed, 1));
+      setResults(data.results ?? []);
+      setSearchHasMore(data.hasNextPage === true);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Something went wrong");
       setResults([]);
@@ -115,6 +199,7 @@ export default function SearchPage() {
     setSubmittedQuery("");
     setHasSearched(false);
     setResults([]);
+    setSearchHasMore(false);
     setError(null);
   }
 
@@ -205,7 +290,10 @@ export default function SearchPage() {
                 "Searching…"
               ) : (
                 <>
-                  <span className="font-mono text-paper tabular-nums">{results.length}</span>{" "}
+                  <span className="font-mono text-paper tabular-nums">
+                    {results.length}
+                    {searchHasMore ? "+" : ""}
+                  </span>{" "}
                   {results.length === 1 ? "result" : "results"} for{" "}
                   <span className="text-paper">“{submittedQuery}”</span>
                 </>
@@ -220,7 +308,10 @@ export default function SearchPage() {
           {loading ? (
             <MangaCardSkeletons count={10} />
           ) : results.length > 0 ? (
-            <div className="animate-enter">{renderGrid(results)}</div>
+            <div className="animate-enter">
+              {renderGrid(results)}
+              {searchHasMore && <LoadMoreButton loading={loadingMore} onClick={loadMoreResults} />}
+            </div>
           ) : (
             !error && (
               <EmptyState icon={<SearchIcon size={20} />} title="No matches">
@@ -279,7 +370,10 @@ export default function SearchPage() {
           {browseLoading ? (
             <MangaCardSkeletons count={10} />
           ) : browseResults && browseResults.length > 0 ? (
-            renderGrid(browseResults)
+            <>
+              {renderGrid(browseResults)}
+              {browseEntry?.hasNextPage && <LoadMoreButton loading={loadingMore} onClick={loadMoreBrowse} />}
+            </>
           ) : (
             !browseError && (
               <EmptyState title="Nothing here yet">No manga found for this genre. Try another one.</EmptyState>

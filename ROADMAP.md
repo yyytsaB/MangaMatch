@@ -111,6 +111,9 @@ Confirmed execution order (`3A → 3B → 3C → 3D`, locked via `FOG-3`):
   - [ ] **[USER MANUAL]** Apply `prisma/migrations/20261216101414_add_reading_progress_and_notes/migration.sql` to Turso before deploying.
 - [x] *(Added — query hardening, 2026-12-16)* Harem theme queried via AniList's real tag (`Female Harem`; plain `Harem` matched nothing); novels kept out of Search/Browse; spoiler/adult tags never shown as chips and *Safe* drops strongly adult-tagged titles; misspelled-search fallback (one aliased request, Dice-ranked); case-insensitive search cache; one entry per series in every pool; free-text preferences mapped to genres/tags for retrieval.
 - [ ] **Slice 3C — Search Pagination & External Import:** Paginated Search/Browse + debounced search + AniList username library import.
+  - [x] Paginated Search/Browse: `?page=` (validated 1–50) on `/api/manga/search` and `/api/manga/trending`, 20 per page from AniList `pageInfo.hasNextPage`, each page cached separately; **Load more** appends without duplicates. Typo fallback runs on page 1 only.
+  - [ ] Debounced search — *deferred (2026-12-16):* AniList is rate-limited to 30 req/min (degraded), and partial words return empty results that would trigger the 3-term typo fallback on most keystrokes. Revisit with exact-only search while typing + fallback on submit.
+  - [ ] AniList username library import.
 - [ ] **Slice 3D — Optional Accounts:** Auth (Better Auth / Auth.js) with seamless "claim anonymous session library" migration.
 
 ---

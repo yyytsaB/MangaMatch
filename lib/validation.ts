@@ -7,6 +7,8 @@ export const MAX_TEXT_LENGTH = 5000;
 export const MAX_TITLE_LENGTH = 500;
 export const MAX_LIST_LENGTH = 50;
 export const MAX_EXCLUDED_ANILIST_IDS = 500;
+/** Deepest Search/Browse page a client may request. */
+export const MAX_CATALOG_PAGE = 50;
 /** Upper bound for a stored reading-progress chapter count. */
 export const MAX_CHAPTERS_READ = 100_000;
 const MAX_DB_INTEGER = 2_147_483_647;
@@ -20,6 +22,13 @@ export function parseId(value: unknown): number | null {
   return typeof id === "number" && Number.isInteger(id) && id > 0 && id <= MAX_DB_INTEGER
     ? id
     : null;
+}
+
+/** A `?page=` value: absent means 1; anything but a whole number in range is null. */
+export function parsePageParam(value: string | null, maxPage: number): number | null {
+  if (value === null) return 1;
+  const page = parseId(value);
+  return page !== null && page <= maxPage ? page : null;
 }
 
 export function parseString(

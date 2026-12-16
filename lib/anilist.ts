@@ -76,9 +76,18 @@ const MEDIA_FIELDS = `
   }
 `;
 
+/** Titles per Search/Browse page; "Load more" fetches the next one. */
+export const CATALOG_PAGE_SIZE = 20;
+
+export interface CatalogPage {
+  results: MangaResult[];
+  hasNextPage: boolean;
+}
+
 const SEARCH_QUERY = `
-query ($search: String) {
-  Page(perPage: 10) {
+query ($search: String, $page: Int) {
+  Page(page: $page, perPage: ${CATALOG_PAGE_SIZE}) {
+    pageInfo { hasNextPage }
     media(search: $search, type: MANGA, sort: SEARCH_MATCH, isAdult: false, genre_not_in: ["Hentai"], format_not_in: [NOVEL]) {
       ${MEDIA_FIELDS}
     }
@@ -87,8 +96,9 @@ query ($search: String) {
 `;
 
 const BROWSE_QUERY = `
-query ($sort: [MediaSort], $genre: String) {
-  Page(perPage: 10) {
+query ($sort: [MediaSort], $genre: String, $page: Int) {
+  Page(page: $page, perPage: ${CATALOG_PAGE_SIZE}) {
+    pageInfo { hasNextPage }
     media(type: MANGA, sort: $sort, genre: $genre, isAdult: false, genre_not_in: ["Hentai"], format_not_in: [NOVEL]) {
       ${MEDIA_FIELDS}
     }
@@ -229,15 +239,28 @@ async function fetchAniList(
   return (data?.Page?.media ?? []).filter(isNonAdultMedia);
 }
 
+async function fetchAniListPage(
+  query: string,
+  variables: Record<string, unknown>
+): Promise<CatalogPage> {
+  const data = await postAniList<{
+    Page?: { media: AniListMedia[]; pageInfo?: { hasNextPage?: boolean | null } | null };
+  }>(query, variables);
+  return {
+    results: (data?.Page?.media ?? []).filter(isNonAdultMedia).map(mapMediaToResult),
+    hasNextPage: data?.Page?.pageInfo?.hasNextPage === true,
+  };
+}
+
 function isNonAdultMedia(item: AniListMedia | null | undefined): item is AniListMedia {
   return item != null && item.isAdult !== true && matchesContentRating(item.genres ?? []);
 }
 
 const CATALOG_CACHE_TTL_MS = 60_000;
 const MAX_CATALOG_CACHE_ENTRIES = 128;
-const catalogCache = new Map<string, { expiresAt: number; results: MangaResult[] }>();
+const catalogCache = new Map<string, { expiresAt: number; results: CatalogPage }>();
 
-async function cachedCatalog(key: string, load: () => Promise<MangaResult[]>): Promise<MangaResult[]> {
+async function cachedCatalog(key: string, load: () => Promise<CatalogPage>): Promise<CatalogPage> {
   const cached = catalogCache.get(key);
   if (cached && cached.expiresAt > Date.now()) return cached.results;
 
@@ -251,10 +274,8 @@ async function cachedCatalog(key: string, load: () => Promise<MangaResult[]>): P
   return results;
 }
 
-function fetchCachedCatalog(query: string, variables: Record<string, unknown>): Promise<MangaResult[]> {
-  return cachedCatalog(JSON.stringify([query, variables]), async () =>
-    (await fetchAniList(query, variables)).map(mapMediaToResult)
-  );
+function fetchCachedCatalog(query: string, variables: Record<string, unknown>): Promise<CatalogPage> {
+  return cachedCatalog(JSON.stringify([query, variables]), () => fetchAniListPage(query, variables));
 }
 
 // ---------------------------------------------------------------------------
@@ -355,12 +376,13 @@ function buildFallbackSearchQuery(count: number): string {
   return `query (${params}) {${pages}\n}`;
 }
 
-async function searchWithFallback(search: string): Promise<MangaResult[]> {
-  const exact = await fetchAniList(SEARCH_QUERY, { search });
-  if (exact.length > 0) return exact.map(mapMediaToResult);
+async function searchWithFallback(search: string, page: number): Promise<CatalogPage> {
+  const exact = await fetchAniListPage(SEARCH_QUERY, { search, page });
+  // Typos are only worth a retry when nothing at all was found.
+  if (exact.results.length > 0 || page > 1) return exact;
 
   const terms = fallbackSearchTerms(search);
-  if (terms.length === 0) return [];
+  if (terms.length === 0) return exact;
   let data: Record<string, { media: SearchMedia[] } | null> | null;
   try {
     data = await postAniList(
@@ -369,7 +391,7 @@ async function searchWithFallback(search: string): Promise<MangaResult[]> {
     );
   } catch (err) {
     console.error("AniList fallback search failed:", err);
-    return [];
+    return exact;
   }
 
   const best = new Map<number, { media: SearchMedia; score: number }>();
@@ -383,17 +405,22 @@ async function searchWithFallback(search: string): Promise<MangaResult[]> {
       best.set(media.id, { media, score });
     }
   }
-  return [...best.values()]
+  const results = [...best.values()]
     .sort((a, b) => b.score - a.score)
     .slice(0, MAX_SEARCH_RESULTS)
     .map(({ media }) => mapMediaToResult(media));
+  return { results, hasNextPage: false };
+}
+
+export async function searchMangaPage(query: string, page = 1): Promise<CatalogPage> {
+  const search = query.trim().replace(/\s+/g, " ");
+  if (!search) return { results: [], hasNextPage: false };
+  // AniList search ignores case, so "Berserk" and "berserk " share an entry.
+  return cachedCatalog(JSON.stringify(["search", search.toLowerCase(), page]), () => searchWithFallback(search, page));
 }
 
 export async function searchManga(query: string): Promise<MangaResult[]> {
-  const search = query.trim().replace(/\s+/g, " ");
-  if (!search) return [];
-  // AniList search ignores case, so "Berserk" and "berserk " share an entry.
-  return cachedCatalog(JSON.stringify(["search", search.toLowerCase()]), () => searchWithFallback(search));
+  return (await searchMangaPage(query)).results;
 }
 
 export type BrowseSort = "trending" | "popular" | "top-rated";
@@ -404,14 +431,16 @@ const SORT_MAP: Record<BrowseSort, string[]> = {
   "top-rated": ["SCORE_DESC"],
 };
 
-export async function getBrowseManga(
-  sort: BrowseSort,
-  genre?: string
-): Promise<MangaResult[]> {
+export function getBrowsePage(sort: BrowseSort, genre?: string, page = 1): Promise<CatalogPage> {
   return fetchCachedCatalog(BROWSE_QUERY, {
     sort: SORT_MAP[sort],
     genre: genre && genre !== "All" ? genre : null,
+    page,
   });
+}
+
+export async function getBrowseManga(sort: BrowseSort, genre?: string): Promise<MangaResult[]> {
+  return (await getBrowsePage(sort, genre)).results;
 }
 
 /**
