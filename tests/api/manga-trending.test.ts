@@ -49,6 +49,12 @@ describe("GET /api/manga/trending", () => {
     expect(getBrowsePage).toHaveBeenCalledWith("popular", undefined, 2);
   });
 
+  it("reports no next page on the last page clients may request", async () => {
+    const res = await GET(request("/api/manga/trending?page=50"));
+
+    expect(await res.json()).toMatchObject({ page: 50, hasNextPage: false });
+  });
+
   it.each(["0", "x", "51"])("400s on the invalid page %j", async (page) => {
     const res = await GET(request(`/api/manga/trending?page=${page}`));
 

@@ -21,7 +21,9 @@ export async function GET(req: NextRequest) {
   }
 
   try {
-    const { results, hasNextPage } = await getBrowsePage(sortParam as BrowseSort, genre, page);
+    const { results, hasNextPage: more } = await getBrowsePage(sortParam as BrowseSort, genre, page);
+    // Page MAX_CATALOG_PAGE is the deepest a client may ask for.
+    const hasNextPage = more && page < MAX_CATALOG_PAGE;
     return NextResponse.json({ page, hasNextPage, results });
   } catch (err) {
     return serverError(err, "Couldn’t load titles right now. Try again in a moment.");

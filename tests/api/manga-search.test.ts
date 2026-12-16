@@ -54,6 +54,14 @@ describe("GET /api/manga/search", () => {
     expect(await res.json()).toMatchObject({ page: 3, hasNextPage: true });
   });
 
+  it("reports no next page on the last page clients may request", async () => {
+    searchMangaPage.mockResolvedValue({ results: [], hasNextPage: true });
+
+    const res = await GET(request("/api/manga/search?q=berserk&page=50"));
+
+    expect(await res.json()).toMatchObject({ page: 50, hasNextPage: false });
+  });
+
   it.each(["0", "-1", "1.5", "abc", "51"])("400s on the invalid page %j without searching", async (page) => {
     const res = await GET(request(`/api/manga/search?q=berserk&page=${page}`));
 
