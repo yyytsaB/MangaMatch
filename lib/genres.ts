@@ -42,6 +42,28 @@ export const THEME_OPTIONS = [
   "Harem",
 ];
 
+// Theme labels whose AniList tag goes by other names. AniList has no plain
+// "Harem" tag — `tag_in: ["Harem"]` matches nothing — only these variants.
+// The first variant is the one queried (tag_in requires ALL listed tags, so
+// they can't be OR-ed in one query); any of them earns the theme label.
+const THEME_TAG_VARIANTS: Record<string, string[]> = {
+  Harem: ["Female Harem", "Male Harem", "Mixed Gender Harem"],
+};
+
+/** The AniList tag to query for a theme picked in the UI. */
+export function anilistTagForTheme(theme: string): string {
+  return THEME_TAG_VARIANTS[theme]?.[0] ?? theme;
+}
+
+/** The UI theme an AniList tag stands for, if any. */
+export function themeForTag(tag: string): string | null {
+  if (THEME_OPTIONS.includes(tag)) return tag;
+  for (const [theme, variants] of Object.entries(THEME_TAG_VARIANTS)) {
+    if (variants.includes(tag)) return theme;
+  }
+  return null;
+}
+
 export function isGenre(value: string): boolean {
   return (GENRE_OPTIONS as string[]).includes(value);
 }

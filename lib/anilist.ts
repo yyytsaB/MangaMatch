@@ -1,5 +1,5 @@
 import { anilistStatusList, matchesContentRating } from "@/lib/filters";
-import { isGenre, THEME_OPTIONS } from "@/lib/genres";
+import { anilistTagForTheme, isGenre, themeForTag } from "@/lib/genres";
 
 export interface MangaResult {
   anilistId: number; // AniList numeric ID
@@ -120,9 +120,12 @@ function mapMediaToResult(item: AniListMedia): MangaResult {
       ?.filter((e) => ["Story & Art", "Story", "Art"].includes(e.role))
       .map((e) => e.node.name.full) ?? [];
 
-  const matchedTags = (item.tags ?? [])
-    .filter((t) => (t.rank ?? 0) >= 40 || THEME_OPTIONS.includes(t.name))
-    .map((t) => t.name);
+  const matchedTags = (item.tags ?? []).flatMap((t) => {
+    const theme = themeForTag(t.name);
+    const names = theme ? [theme] : [];
+    if ((t.rank ?? 0) >= 40 && t.name !== theme) names.push(t.name);
+    return names;
+  });
   const combinedGenres = Array.from(
     new Set([...(item.genres ?? []), ...matchedTags])
   );
@@ -393,7 +396,7 @@ export async function getCandidatePool(
     }
     if (selection && !selectedGenre) {
       activeArgs.push("tag_in");
-      vars.tag_in = [selection];
+      vars.tag_in = [anilistTagForTheme(selection)];
     }
     if (status) {
       activeArgs.push("status_in");

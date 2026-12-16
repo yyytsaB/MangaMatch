@@ -430,6 +430,26 @@ describe("getCandidatePool", () => {
     expect(results.map((r) => r.anilistId)).toEqual([1]);
   });
 
+  it("queries Harem through AniList's real tag name (there is no plain 'Harem' tag)", async () => {
+    await getCandidatePool({ ...baseFilters, genres: ["Harem"] });
+
+    expect(calls.length).toBeGreaterThan(0);
+    for (const call of calls) expect(call.variables.tag_in).toEqual(["Female Harem"]);
+  });
+
+  it("labels any harem-tagged result with the Harem theme so it counts as a match", async () => {
+    fetchMock.mockResolvedValue(pageResponse([
+      mediaFixture({ id: 1, tags: [{ name: "Female Harem", rank: 20 }] }),
+      mediaFixture({ id: 2, tags: [{ name: "Male Harem", rank: 90 }] }),
+      mediaFixture({ id: 3, tags: [{ name: "Mixed Gender Harem", rank: 10 }] }),
+    ]));
+
+    const pool = await getCandidatePool({ ...baseFilters, genres: ["Harem"] });
+
+    expect(pool.map((m) => m.genres.includes("Harem"))).toEqual([true, true, true]);
+    expect(pool[1].genres).toContain("Male Harem");
+  });
+
   it("only pools real manga (no light novels or one-shots)", async () => {
     await getCandidatePool(baseFilters);
     for (const call of calls) {
