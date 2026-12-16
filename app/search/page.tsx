@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { MangaResult, BrowseSort } from "@/lib/anilist";
 import PageHeader from "@/components/PageHeader";
 import ErrorBanner from "@/components/ErrorBanner";
@@ -69,7 +69,12 @@ export default function SearchPage() {
   const [searchPage, setSearchPage] = useState(1);
   const [searchHasMore, setSearchHasMore] = useState(false);
   const [loading, setLoading] = useState(false);
-  const [loadingMore, setLoadingMore] = useState(false);
+  const [searchLoadingMore, setSearchLoadingMore] = useState(false);
+  const [browseLoadingMore, setBrowseLoadingMore] = useState(false);
+  // Bumped by every new search or return to browse, so a slow "Load more"
+  // from an earlier search can tell it's stale; its request is aborted too.
+  const searchGeneration = useRef(0);
+  const loadMoreController = useRef<AbortController | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [addedIds, setAddedIds] = useState<Set<number>>(new Set());
   const [hasSearched, setHasSearched] = useState(false);
@@ -132,11 +137,20 @@ export default function SearchPage() {
     return () => controller.abort();
   }, [browseKey, browseResults, browseTab, browseGenre]);
 
+  function startNewSearchGeneration() {
+    searchGeneration.current += 1;
+    loadMoreController.current?.abort();
+    loadMoreController.current = null;
+    setSearchLoadingMore(false);
+  }
+
   async function loadMoreBrowse() {
-    if (!browseEntry || loadingMore) return;
+    if (!browseEntry || browseLoadingMore) return;
+    // Results land under the tab/genre they were requested for, even if
+    // the reader has switched tabs in the meantime.
     const key = browseKey;
     const nextPage = browseEntry.page + 1;
-    setLoadingMore(true);
+    setBrowseLoadingMore(true);
     try {
       const data = await fetchJson<CatalogResponse>(browseUrl(browseTab, browseGenre, nextPage));
       setBrowseCache((prev) => {
@@ -150,23 +164,30 @@ export default function SearchPage() {
     } catch {
       showToast("Couldn’t load more titles. Try again.", "error");
     } finally {
-      setLoadingMore(false);
+      setBrowseLoadingMore(false);
     }
   }
 
   async function loadMoreResults() {
-    if (loadingMore) return;
+    if (searchLoadingMore) return;
+    const generation = searchGeneration.current;
+    const controller = new AbortController();
+    loadMoreController.current = controller;
     const nextPage = searchPage + 1;
-    setLoadingMore(true);
+    setSearchLoadingMore(true);
     try {
-      const data = await fetchJson<CatalogResponse>(searchUrl(submittedQuery, nextPage));
+      const data = await fetchJson<CatalogResponse>(searchUrl(submittedQuery, nextPage), { signal: controller.signal });
+      if (generation !== searchGeneration.current) return;
       setResults((prev) => appendPage(prev, data.results));
       setSearchPage(nextPage);
       setSearchHasMore(data.hasNextPage === true);
     } catch {
-      showToast("Couldn’t load more results. Try again.", "error");
+      if (generation === searchGeneration.current) showToast("Couldn’t load more results. Try again.", "error");
     } finally {
-      setLoadingMore(false);
+      if (generation === searchGeneration.current) {
+        loadMoreController.current = null;
+        setSearchLoadingMore(false);
+      }
     }
   }
 
@@ -175,6 +196,7 @@ export default function SearchPage() {
     const trimmed = query.trim();
     if (!trimmed) return;
 
+    startNewSearchGeneration();
     setLoading(true);
     setError(null);
     setHasSearched(true);
@@ -195,6 +217,7 @@ export default function SearchPage() {
   }
 
   function backToBrowse() {
+    startNewSearchGeneration();
     setQuery("");
     setSubmittedQuery("");
     setHasSearched(false);
@@ -310,7 +333,7 @@ export default function SearchPage() {
           ) : results.length > 0 ? (
             <div className="animate-enter">
               {renderGrid(results)}
-              {searchHasMore && <LoadMoreButton loading={loadingMore} onClick={loadMoreResults} />}
+              {searchHasMore && <LoadMoreButton loading={searchLoadingMore} onClick={loadMoreResults} />}
             </div>
           ) : (
             !error && (
@@ -372,7 +395,7 @@ export default function SearchPage() {
           ) : browseResults && browseResults.length > 0 ? (
             <>
               {renderGrid(browseResults)}
-              {browseEntry?.hasNextPage && <LoadMoreButton loading={loadingMore} onClick={loadMoreBrowse} />}
+              {browseEntry?.hasNextPage && <LoadMoreButton loading={browseLoadingMore} onClick={loadMoreBrowse} />}
             </>
           ) : (
             !browseError && (

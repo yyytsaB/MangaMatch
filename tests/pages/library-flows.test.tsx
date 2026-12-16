@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import RecommendationsPage from "@/app/recommendations/page";
 import SearchPage from "@/app/search/page";
@@ -99,6 +99,49 @@ describe("Search page", () => {
 
     expect(await screen.findByRole("heading", { name: "Berserk of Gluttony" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Load more" })).toBeNull();
+  });
+
+  it("never lets a slow Load more from an old search leak into a new one", async () => {
+    let finishOldPage = () => {};
+    const oldPage = new Promise<void>((resolve) => { finishOldPage = resolve; });
+    const fetched: string[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+      fetched.push(url);
+      if (url === "/api/manga/list") return Response.json({ manga: [] });
+      if (url === "/api/categories") return Response.json({ categories: [] });
+      if (url.startsWith("/api/manga/trending")) return Response.json({ results: [], hasNextPage: false });
+      if (url === "/api/manga/search?q=berserk") return Response.json({ results: [recommendation], hasNextPage: true });
+      if (url === "/api/manga/search?q=berserk&page=2") {
+        await oldPage;
+        return Response.json({ results: [{ ...recommendation, anilistId: 50, title: "Old Berserk Page" }], hasNextPage: true });
+      }
+      if (url === "/api/manga/search?q=monster") {
+        return Response.json({ results: [{ ...recommendation, anilistId: 60, title: "Monster" }], hasNextPage: true });
+      }
+      if (url === "/api/manga/search?q=monster&page=2") {
+        return Response.json({ results: [{ ...recommendation, anilistId: 61, title: "Monster Page Two" }], hasNextPage: false });
+      }
+      throw new Error(`Unexpected request: ${url}`);
+    }));
+    render(<SearchPage />);
+    const box = screen.getByRole("searchbox", { name: "Search manga by title" });
+
+    fireEvent.change(box, { target: { value: "berserk" } });
+    fireEvent.click(screen.getByRole("button", { name: "Search" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Load more" }));
+
+    fireEvent.change(box, { target: { value: "monster" } });
+    fireEvent.click(screen.getByRole("button", { name: "Search" }));
+    expect(await screen.findByRole("heading", { name: "Monster" })).toBeTruthy();
+
+    finishOldPage();
+    await waitFor(() => expect(fetched).toContain("/api/manga/search?q=berserk&page=2"));
+    await act(async () => {});
+    expect(screen.queryByRole("heading", { name: "Old Berserk Page" })).toBeNull();
+
+    fireEvent.click(await screen.findByRole("button", { name: "Load more" }));
+    expect(await screen.findByRole("heading", { name: "Monster Page Two" })).toBeTruthy();
+    expect(fetched).toContain("/api/manga/search?q=monster&page=2");
   });
 
   it("offers starter categories when Search is the first page visited", async () => {
