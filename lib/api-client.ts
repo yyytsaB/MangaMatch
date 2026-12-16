@@ -94,6 +94,9 @@ export interface ImportResult {
   updatedCount: number;
   totalProcessed: number;
   createdCategoriesCount: number;
+  /** Set for a list import: titles already on the shelf (or unusable) that were left alone. */
+  source?: "anilist";
+  skippedCount?: number;
 }
 
 export async function exportLibrary(): Promise<void> {
@@ -111,6 +114,11 @@ export async function exportLibrary(): Promise<void> {
   a.click();
   window.URL.revokeObjectURL(url);
   document.body.removeChild(a);
+}
+
+/** Adds the titles on a public AniList manga list that aren't on the shelf yet. */
+export function importAniListList(username: string): Promise<ImportResult> {
+  return fetchJson<ImportResult>("/api/manga/import/anilist", jsonRequest("POST", { username }));
 }
 
 export async function importLibrary(

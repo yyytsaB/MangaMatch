@@ -152,6 +152,58 @@ describe("Library page", () => {
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
+  it("imports a public AniList list by username and reports what was added", async () => {
+    const requests: { url: string; body: unknown }[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+      requests.push({ url, body: init?.body ? JSON.parse(String(init.body)) : null });
+      if (url === "/api/manga/import/anilist") {
+        return Response.json({
+          success: true, source: "anilist", mode: "merge", importedCount: 3, updatedCount: 0,
+          skippedCount: 1, totalProcessed: 3, createdCategoriesCount: 0,
+        });
+      }
+      if (url === "/api/manga/list") return Response.json({ manga: shelf });
+      if (url === "/api/categories") return Response.json({ categories: [] });
+      throw new Error(`Unexpected request: ${url}`);
+    }));
+    render(<LibraryView />);
+    await screen.findByRole("link", { name: /Vinland Saga/ });
+
+    fireEvent.click(within(screen.getByRole("complementary", { name: "Library filters" })).getByRole("button", { name: "Import" }));
+    fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "From AniList" }));
+    const dialog = await screen.findByRole("dialog", { name: "Import from AniList" });
+    const submit = within(dialog).getByRole("button", { name: "Import list" }) as HTMLButtonElement;
+    expect(submit.disabled).toBe(true);
+    fireEvent.change(within(dialog).getByLabelText("AniList username"), { target: { value: "reader_1" } });
+    fireEvent.click(submit);
+
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(requests.find((r) => r.url === "/api/manga/import/anilist")?.body).toEqual({ username: "reader_1" });
+    await waitFor(() => expect(screen.getByRole("status").textContent).toMatch(/Imported: 3 added, 1 skipped/));
+  });
+
+  it("keeps the AniList import open with the reason when the list can't be read", async () => {
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+      if (url === "/api/manga/import/anilist") {
+        return Response.json({ error: "No public manga list found for “nobody”. Check the username, or make the list public." }, { status: 404 });
+      }
+      if (url === "/api/manga/list") return Response.json({ manga: shelf });
+      if (url === "/api/categories") return Response.json({ categories: [] });
+      throw new Error(`Unexpected request: ${url}`);
+    }));
+    render(<LibraryView />);
+    await screen.findByRole("link", { name: /Vinland Saga/ });
+
+    fireEvent.click(within(screen.getByRole("complementary", { name: "Library filters" })).getByRole("button", { name: "Import" }));
+    fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "From AniList" }));
+    const dialog = await screen.findByRole("dialog", { name: "Import from AniList" });
+    fireEvent.change(within(dialog).getByLabelText("AniList username"), { target: { value: "nobody" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Import list" }));
+
+    expect((await within(dialog).findByRole("alert")).textContent).toMatch(/No public manga list found for “nobody”/);
+    expect(screen.getByRole("dialog", { name: "Import from AniList" })).toBeTruthy();
+  });
+
   it("clears every filter from the empty-result state", async () => {
     window.history.pushState(null, "", "/library?q=zzz&genre=Drama");
     render(<LibraryView />);

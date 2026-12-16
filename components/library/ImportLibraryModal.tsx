@@ -3,11 +3,28 @@
 import { useState } from "react";
 import Modal from "@/components/Modal";
 import { CheckCircleIcon, FileIcon } from "@/components/Icons";
-import { importLibrary, type ImportResult } from "@/lib/api-client";
-import { LABEL, buttonClass, cn } from "@/lib/ui";
+import { importAniListList, importLibrary, type ImportResult } from "@/lib/api-client";
+import TogglePill from "@/components/TogglePill";
+import { INPUT, LABEL, buttonClass, cn } from "@/lib/ui";
 
 type Backup = { library: unknown[]; categories?: unknown[] };
 type ImportMode = "merge" | "replace";
+type ImportSource = "backup" | "anilist";
+
+const SOURCES: { value: ImportSource; label: string; title: string; description: string }[] = [
+  {
+    value: "backup",
+    label: "Backup file",
+    title: "Import a backup",
+    description: "Restore titles, ratings, reading status, and categories from a MangaMatch JSON export.",
+  },
+  {
+    value: "anilist",
+    label: "From AniList",
+    title: "Import from AniList",
+    description: "Add the titles on your public AniList manga list, with status, score, and chapter progress.",
+  },
+];
 
 const MODES: { value: ImportMode; title: string; detail: string }[] = [
   { value: "merge", title: "Merge & update", detail: "Adds new titles and updates ones you already have." },
@@ -24,17 +41,106 @@ export default function ImportLibraryModal({
   onImported: (result: ImportResult) => void | Promise<void>;
 }) {
   const [importing, setImporting] = useState(false);
+  const [source, setSource] = useState<ImportSource>("backup");
+  const current = SOURCES.find((option) => option.value === source) ?? SOURCES[0];
 
   return (
     <Modal
       open={open}
       onClose={onClose}
       dismissible={!importing}
-      title="Import a backup"
-      description="Restore titles, ratings, reading status, and categories from a MangaMatch JSON export."
+      title={current.title}
+      description={current.description}
     >
-      <ImportForm importing={importing} setImporting={setImporting} onCancel={onClose} onImported={onImported} />
+      <div role="group" aria-label="Import from" className="mb-5 flex gap-2">
+        {SOURCES.map((option) => (
+          <TogglePill
+            key={option.value}
+            active={source === option.value}
+            disabled={importing}
+            onClick={() => setSource(option.value)}
+          >
+            {option.label}
+          </TogglePill>
+        ))}
+      </div>
+      {source === "backup" ? (
+        <ImportForm importing={importing} setImporting={setImporting} onCancel={onClose} onImported={onImported} />
+      ) : (
+        <AniListImportForm importing={importing} setImporting={setImporting} onCancel={onClose} onImported={onImported} />
+      )}
     </Modal>
+  );
+}
+
+function AniListImportForm({
+  importing,
+  setImporting,
+  onCancel,
+  onImported,
+}: {
+  importing: boolean;
+  setImporting: (value: boolean) => void;
+  onCancel: () => void;
+  onImported: (result: ImportResult) => void | Promise<void>;
+}) {
+  const [username, setUsername] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const trimmed = username.trim();
+
+  async function handleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!trimmed || importing) return;
+    setImporting(true);
+    setError(null);
+    try {
+      await onImported(await importAniListList(trimmed));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Import failed.");
+    } finally {
+      setImporting(false);
+    }
+  }
+
+  return (
+    <form onSubmit={handleSubmit} className="space-y-5">
+      <div>
+        <label htmlFor="anilist-username" className={cn("mb-2 block", LABEL)}>
+          AniList username
+        </label>
+        <input
+          id="anilist-username"
+          value={username}
+          onChange={(e) => setUsername(e.target.value)}
+          disabled={importing}
+          maxLength={30}
+          autoComplete="username"
+          autoCapitalize="none"
+          spellCheck={false}
+          placeholder="e.g. reader_1"
+          className={INPUT}
+        />
+        <p className="mt-2 text-xs text-slate">
+          Only adds titles that aren’t on your shelf yet, so your ratings, progress, and notes stay as they are. Dropped
+          titles are left out. The list has to be public.
+        </p>
+      </div>
+
+      {error && (
+        <p role="alert" className="rounded-lg border border-danger/30 bg-danger/10 px-3 py-2 text-sm text-danger">
+          {error}
+        </p>
+      )}
+
+      <div className="flex gap-2 pt-1">
+        <button type="button" onClick={onCancel} disabled={importing} className={cn(buttonClass("secondary", "md"), "flex-1")}>
+          Cancel
+        </button>
+        <button type="submit" disabled={!trimmed || importing} className={cn(buttonClass("primary", "md"), "flex-1")}>
+          {importing ? "Importing…" : "Import list"}
+        </button>
+      </div>
+    </form>
   );
 }
 

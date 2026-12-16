@@ -180,7 +180,9 @@ export default function LibraryView() {
 
   async function handleImported(result: ImportResult) {
     setImportOpen(false);
-    const summary = `Restored: ${result.importedCount} added, ${result.updatedCount} updated`;
+    const summary = result.source === "anilist"
+      ? `Imported: ${result.importedCount} added, ${result.skippedCount ?? 0} skipped`
+      : `Restored: ${result.importedCount} added, ${result.updatedCount} updated`;
     try {
       const [library, sessionCategories] = await Promise.all([fetchLibrary(), fetchCategories()]);
       setManga(library);
