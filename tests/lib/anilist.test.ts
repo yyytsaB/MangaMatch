@@ -550,6 +550,34 @@ describe("getCandidatePool", () => {
     }
   );
 
+  describe("themes inferred from free text", () => {
+    const selectionOf = (call: FetchCall) =>
+      (call.variables.genre as string | undefined) ?? (call.variables.tag_in as string[] | undefined)?.[0] ?? null;
+
+    it("aims the pool at them when nothing is ticked, keeping one broad query as a safety net", async () => {
+      await getCandidatePool({ ...baseFilters, genres: [], keywordThemes: ["Zombie", "Female Protagonist", "Revenge"] });
+
+      expect(calls.map((c) => [selectionOf(c), "startDate_greater" in c.variables])).toEqual([
+        ["Zombie", false],
+        ["Female Protagonist", false],
+        ["Zombie", true],
+        [null, false],
+      ]);
+    });
+
+    it("only fills spare query slots after the ticked genres, skipping repeats", async () => {
+      await getCandidatePool({ ...baseFilters, genres: ["Romance", "Comedy"], keywordThemes: ["Romance", "Villainess", "School", "Food"] });
+
+      expect(calls.map(selectionOf)).toEqual(["Romance", "Comedy", "Villainess", "School", "Romance"]);
+    });
+
+    it("adds nothing when four genres are already ticked", async () => {
+      await getCandidatePool({ ...baseFilters, genres: ["Action", "Drama", "Comedy", "Horror"], keywordThemes: ["Zombie"] });
+
+      expect(calls.map(selectionOf)).not.toContain("Zombie");
+    });
+  });
+
   it("queries Harem through AniList's real tag name (there is no plain 'Harem' tag)", async () => {
     await getCandidatePool({ ...baseFilters, genres: ["Harem"] });
 

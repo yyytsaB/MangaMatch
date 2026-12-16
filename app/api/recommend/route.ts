@@ -20,6 +20,7 @@ import {
   matchesCompletionStatus,
   matchesContentRating,
 } from "@/lib/filters";
+import { inferThemesFromText } from "@/lib/genres";
 import { getSessionId } from "@/lib/session";
 import {
   MAX_TEXT_LENGTH,
@@ -124,7 +125,10 @@ export async function POST(req: NextRequest) {
       ? lovedRows.slice(0, MAX_FAVOURITE_SEEDS).map((m) => m.anilistId)
       : [];
     const [rawPool, anchorLists, favouriteLists] = await Promise.all([
-      getCandidatePool({ genres, completionStatus, chapterLength, contentRating, page, hiddenGems: diverge }),
+      getCandidatePool({
+        genres, completionStatus, chapterLength, contentRating, page, hiddenGems: diverge,
+        keywordThemes: inferThemesFromText(customQuery),
+      }),
       diverge ? [] : Promise.all(baseMangaAnilistIds.slice(0, 2).map((id) => getMediaRecommendations(id))),
       diverge ? [] : Promise.all(favouriteSeeds.map((id) => getMediaRecommendations(id))),
     ]);

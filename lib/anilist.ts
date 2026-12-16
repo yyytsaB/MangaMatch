@@ -449,6 +449,8 @@ export interface CandidatePoolFilters {
   page?: number; // 1-based; bump it to pull a fresh batch instead of re-ranking round 1's leftovers
   /** Lesser-known, highly rated titles instead of the most popular ones (FOG-4). */
   hiddenGems?: boolean;
+  /** Genres/tags inferred from the free-text wish; fill spare query slots. */
+  keywordThemes?: string[];
 }
 
 // Hidden-gem band validated in the FOG-4 spike: below this popularity a
@@ -473,6 +475,7 @@ const ARG_TYPES: Record<string, string> = {
 
 const CANDIDATES_PER_QUERY = 30;
 const MAX_SELECTIONS_QUERIED = 4; // keeps us well inside AniList's rate limit
+const MAX_KEYWORD_SELECTIONS = 2;
 const MAX_POOL_SIZE = 60; // caps the prompt size sent to the ranking step
 
 function buildCandidateQuery(activeArgs: string[]): string {
@@ -572,13 +575,23 @@ export async function getCandidatePool(
   const selections = filters.genres
     .filter((genre) => contentRating !== "safe" || genre !== "Ecchi")
     .slice(0, MAX_SELECTIONS_QUERIED);
+  const inferred = [...new Set(filters.keywordThemes ?? [])]
+    .filter((theme) => !selections.includes(theme) && (contentRating !== "safe" || theme !== "Ecchi"))
+    .slice(0, Math.min(MAX_KEYWORD_SELECTIONS, MAX_SELECTIONS_QUERIED - selections.length));
   const requests =
     selections.length > 0
       ? [
-          ...selections.map((s) => buildRequest(s, false)),
-          ...selections.slice(0, 1).map((s) => buildRequest(s, true)),
+          ...[...selections, ...inferred].map((s) => buildRequest(s, false)),
+          buildRequest(selections[0], true),
         ]
-      : [buildRequest(null, false), buildRequest(null, true)];
+      : inferred.length > 0
+        ? [
+            ...inferred.map((s) => buildRequest(s, false)),
+            buildRequest(inferred[0], true),
+            // Inference can misread a wish; one broad query keeps the pool sane.
+            buildRequest(null, false),
+          ]
+        : [buildRequest(null, false), buildRequest(null, true)];
 
   const batches = await Promise.all(
     requests.map((req) =>

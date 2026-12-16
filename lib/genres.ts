@@ -92,3 +92,94 @@ export const BROWSE_GENRES = [
   "All",
   ...STANDARD_GENRES.filter((g) => BROWSE_GENRE_NAMES.includes(g)),
 ];
+
+// ---------------------------------------------------------------------------
+// Free-text intent → AniList genres/tags. The "Extra preferences" box used to
+// reach only the ranking step, so with nothing ticked "zombie apocalypse with
+// a strong female lead" still drew its pool from the most popular manga
+// overall. These cues let retrieval aim at what was asked for. Every value is
+// a real AniList genre or tag name (checked against MediaTagCollection) or a
+// UI theme mapped by anilistTagForTheme().
+// ---------------------------------------------------------------------------
+
+const KEYWORD_THEMES: [RegExp, string[]][] = [
+  [/sci[- ]?fi|science[- ]fiction|futuristic|cyberpunk/, ["Sci-Fi"]],
+  [/slice[- ]of[- ]life|cozy|cosy|wholesome|relaxing|heartwarming|iyashikei/, ["Slice of Life"]],
+  [/rom[- ]?coms?|romantic comed(y|ies)/, ["Romance", "Comedy"]],
+  [/romance|romantic|love stor(y|ies)/, ["Romance"]],
+  [/comedy|comedies|funny|hilarious/, ["Comedy"]],
+  [/action|fights?|fighting|battles?/, ["Action"]],
+  [/adventures?/, ["Adventure"]],
+  [/drama|dramatic|emotional|tearjerker/, ["Drama"]],
+  [/horror|scary|creepy|terrifying|spooky/, ["Horror"]],
+  [/myster(y|ies)|detectives?|whodunn?its?/, ["Mystery"]],
+  [/psychological|mind games?/, ["Psychological"]],
+  [/thrillers?|suspense(ful)?/, ["Thriller"]],
+  [/fantasy|magic(al)?|wizards?|witch(es)?/, ["Fantasy"]],
+  [/supernatural|ghosts?|spirits|youkai|yokai|demons?/, ["Supernatural"]],
+  [/mecha|giant robots?|robots?/, ["Mecha"]],
+  [/music(al)?|bands?|idols?/, ["Music"]],
+  [/sports?|athletes?/, ["Sports"]],
+  [/basketball/, ["Basketball"]],
+  [/soccer|football/, ["Football"]],
+  [/baseball/, ["Baseball"]],
+  [/volleyball/, ["Volleyball"]],
+  [/boxing/, ["Boxing"]],
+  [/isekai|another world|other ?worlds?|transported to|reincarnat\w*|summoned/, ["Isekai"]],
+  [/villainess(es)?/, ["Villainess"]],
+  [/zombies?/, ["Zombie"]],
+  [/post[- ]?apocalyptic|apocalypse|apocalyptic/, ["Post-Apocalyptic"]],
+  [/female (lead|protagonist|mc|main character)|strong (female|woman|women|girl)|heroine/, ["Female Protagonist"]],
+  [/time[- ]loops?/, ["Time Loop"]],
+  [/time[- ]travel(l?ing)?/, ["Time Manipulation"]],
+  [/revenge|vengeance/, ["Revenge"]],
+  [/vampires?/, ["Vampire"]],
+  [/survival|survive/, ["Survival"]],
+  [/death games?|battle royale/, ["Death Game"]],
+  [/murim|martial arts?|kung[- ]?fu/, ["Martial Arts"]],
+  [/cultivation|cultivators?/, ["Cultivation"]],
+  [/wuxia/, ["Wuxia"]],
+  [/dungeons?/, ["Dungeon"]],
+  [/video games?|gamers?|vrmmo\w*|virtual reality/, ["Video Games"]],
+  [/historical|history|samurai|feudal/, ["Historical"]],
+  [/school|high[- ]school|academy|classroom/, ["School"]],
+  [/reverse harem/, ["Male Harem"]],
+  [/(?<!reverse )harem/, ["Harem"]],
+  [/yuri|girls'? love/, ["Yuri"]],
+  [/bl|boys'? love|yaoi/, ["Boys' Love"]],
+  [/tragedy|tragic|sad|depressing|heartbreaking/, ["Tragedy"]],
+  [/gore|gory|bloody/, ["Gore"]],
+  [/cooking|food|chefs?/, ["Food"]],
+  [/wars?/, ["War"]],
+  [/military|soldiers?|army/, ["Military"]],
+  [/crime|mafia|yakuza|gangsters?/, ["Crime"]],
+  [/office|workplace|salary ?man/, ["Office"]],
+  [/seinen/, ["Seinen"]],
+  [/shounen|shonen/, ["Shounen"]],
+  [/shoujo|shojo/, ["Shoujo"]],
+  [/josei/, ["Josei"]],
+];
+
+// "no romance", "less gore", "without the harem stuff", "not too scary"…
+const NEGATION_BEFORE = /\b(no|not|without|less|avoid|avoiding|hate|dislike|don'?t|nothing|never|non|zero|minus)\b(\s+\S+){0,2}\s*$/;
+// …and "war-free", "gore free".
+const NEGATION_AFTER = /^[- ]?free\b/;
+
+/** AniList genres/tags a free-text wish asks for, in the order it mentions them. */
+export function inferThemesFromText(text: string): string[] {
+  const lower = text.toLowerCase();
+  const found: { at: number; themes: string[] }[] = [];
+  for (const [pattern, themes] of KEYWORD_THEMES) {
+    for (const match of lower.matchAll(new RegExp(`\\b(?:${pattern.source})\\b`, "g"))) {
+      const at = match.index;
+      const negated =
+        NEGATION_BEFORE.test(lower.slice(0, at)) || NEGATION_AFTER.test(lower.slice(at + match[0].length));
+      if (!negated) {
+        found.push({ at, themes });
+        break;
+      }
+    }
+  }
+  found.sort((a, b) => a.at - b.at);
+  return [...new Set(found.flatMap(({ themes }) => themes))];
+}

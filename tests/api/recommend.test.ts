@@ -146,6 +146,7 @@ describe("POST /api/recommend", () => {
       contentRating: "any",
       page: 1,
       hiddenGems: false,
+      keywordThemes: [],
     });
     expect(rankCandidates.mock.calls[0][1]).toEqual({
       genres: [],
@@ -462,6 +463,14 @@ describe("POST /api/recommend", () => {
 
     expect(findDismissed).toHaveBeenCalledWith({ where: { sessionId: "default" }, select: { anilistId: true } });
     expect(rankCandidates.mock.calls[0][0].map((c: MangaResult) => c.anilistId)).toEqual([1]);
+  });
+
+  it("turns themes named in the extra preferences into pool queries", async () => {
+    await POST(request({ customQuery: "zombie apocalypse, no romance" }));
+
+    expect(getCandidatePool).toHaveBeenCalledWith(
+      expect.objectContaining({ keywordThemes: ["Zombie", "Post-Apocalyptic"] })
+    );
   });
 
   it("keeps one entry per series so picks never repeat a franchise", async () => {
