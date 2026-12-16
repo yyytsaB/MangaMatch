@@ -31,7 +31,7 @@ function titleWords(text: string): string[] {
   return ARTICLES.includes(words[0]) && words.length > 1 ? words.slice(1) : words;
 }
 
-export function franchiseKey(title: string): string {
+export function franchiseKey(title: string, maxWords = 3): string {
   const segments = title.toLowerCase().split(/[:：(]| - /);
   // "Re:Zero", "Re:Monster": a tiny prefix isn't the franchise on its own.
   const head = /^\s*\S{1,3}\s*$/.test(segments[0]) && segments.length > 1
@@ -42,7 +42,17 @@ export function franchiseKey(title: string): string {
   // article behind ("The Act of Killing").
   const stripped = titleWords(normalized.replace(/\s(episode|part|act|season|arc|volume|vol|chapter)\b.*$/, ""));
   const words = stripped.length > 0 && !ARTICLES.includes(stripped[0]) ? stripped : titleWords(normalized);
-  return words.slice(0, 3).join(" ") || title.toLowerCase().trim();
+  return words.slice(0, maxWords).join(" ") || title.toLowerCase().trim();
+}
+
+/**
+ * Stricter series identity for the main recommendation pool: same series
+ * head (before a subtitle) minus trailing numbers/episode markers, without
+ * the three-word cap — long titles that merely open alike ("I Want to Eat
+ * Your Pancreas", "I Want to End This Love Game") stay distinct.
+ */
+export function seriesKey(title: string): string {
+  return franchiseKey(title, Infinity);
 }
 
 /** Returns a new Set with `item` added if absent, removed if present. */

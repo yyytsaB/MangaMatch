@@ -11,7 +11,7 @@ import {
 } from "@/lib/anilist";
 import { prisma } from "@/lib/db";
 import { badRequest, serverError } from "@/lib/api";
-import { franchiseKey, parseList } from "@/lib/manga";
+import { franchiseKey, parseList, seriesKey } from "@/lib/manga";
 import {
   CHAPTER_LENGTH_OPTIONS,
   COMPLETION_STATUS_OPTIONS,
@@ -132,6 +132,9 @@ export async function POST(req: NextRequest) {
       genres.length === 0 || manga.genres.some((genre) => genres.includes(genre));
     // Diverge: one gem per franchise, and none from franchises already shelved.
     const franchises = new Set(library.map((manga) => franchiseKey(manga.title)));
+    // Every mode: one entry per series, so editions and spin-offs
+    // ("Jujutsu Kaisen" / "Jujutsu Kaisen 0") never fill two of the picks.
+    const series = new Set<string>();
 
     const topPool: MangaResult[] = [];
     for (const manga of [...anchorLists.flat(), ...favouriteLists.flat().filter(inRequestedGenres), ...rawPool]) {
@@ -139,11 +142,14 @@ export async function POST(req: NextRequest) {
           !matchesCompletionStatus(manga.status, completionStatus) ||
           !matchesChapterLength(manga.chapters, chapterLength) ||
           !matchesContentRating(manga.genres, contentRating, manga.matureThemes)) continue;
+      const seriesId = seriesKey(manga.title);
+      if (series.has(seriesId)) continue;
       if (diverge) {
         const franchise = franchiseKey(manga.title);
         if (franchises.has(franchise)) continue;
         franchises.add(franchise);
       }
+      series.add(seriesId);
       seen.add(manga.anilistId);
       topPool.push(manga);
       if (topPool.length === 25) break;

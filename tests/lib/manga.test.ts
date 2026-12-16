@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { franchiseKey } from "@/lib/manga";
+import { franchiseKey, seriesKey } from "@/lib/manga";
 
 describe("franchiseKey", () => {
   it.each([
@@ -32,5 +32,24 @@ describe("franchiseKey", () => {
   it("never returns an empty key for a non-empty title", () => {
     expect(franchiseKey("Act")).not.toBe("");
     expect(franchiseKey("!!!")).toBe("!!!");
+  });
+});
+
+describe("seriesKey", () => {
+  it.each([
+    ["Jujutsu Kaisen 0", "Jujutsu Kaisen"],
+    ["Attack on Titan: Before the Fall", "Attack on Titan"],
+    ["Kaguya-sama: Love is War - Doujin Edition", "Kaguya-sama: Love is War"],
+    ["Umineko When They Cry Episode 8: Twilight", "Umineko When They Cry Episode 7: Requiem"],
+  ])("groups editions and spin-offs: %s with %s", (a, b) => {
+    expect(seriesKey(a)).toBe(seriesKey(b));
+  });
+
+  it.each([
+    ["I Want to Eat Your Pancreas", "I Want to End This Love Game"],
+    ["My Wife Is a Demon Queen", "My Wife Is From a Thousand Years Ago"],
+    ["The Reincarnated Assassin is a Genius Swordsman", "The Reincarnated Prince Wants to Run"],
+  ])("keeps long titles that only share their opening words apart: %s / %s", (a, b) => {
+    expect(seriesKey(a)).not.toBe(seriesKey(b));
   });
 });

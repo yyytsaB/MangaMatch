@@ -24,10 +24,18 @@ vi.mock("@/lib/gemini", () => ({
 
 const { POST } = await import("@/app/api/recommend/route");
 
+// Distinct letter-based default titles: ids must not read as one series
+// ("Candidate 1"/"Candidate 2" share a series once trailing numbers drop).
+function letters(n: number): string {
+  let out = "";
+  for (let k = n; k > 0; k = Math.floor((k - 1) / 26)) out = String.fromCharCode(97 + ((k - 1) % 26)) + out;
+  return out;
+}
+
 function manga(overrides: Partial<MangaResult> = {}): MangaResult {
   return {
     anilistId: 1,
-    title: "Candidate 1",
+    title: `Candidate ${letters(overrides.anilistId ?? 1)}`,
     genres: ["Action"],
     coverUrl: "https://img/1.jpg",
     synopsis: "Synopsis 1",
@@ -109,7 +117,7 @@ describe("POST /api/recommend", () => {
     expect(await res.json()).toEqual({
       recommendations: [
         {
-          title: "Candidate 1",
+          title: "Candidate a",
           synopsis: "Synopsis 1",
           reason: "Great fit",
           anilistId: 1,
@@ -211,7 +219,7 @@ describe("POST /api/recommend", () => {
       ])
       .mockResolvedValueOnce([]);
     getCandidatePool.mockResolvedValue(Array.from({ length: 30 }, (_, index) =>
-      manga({ anilistId: index + 1 })
+      manga({ anilistId: index + 1, title: `Series ${String.fromCharCode(65 + index)}` })
     ));
     getMediaRecommendations.mockResolvedValue([manga({ anilistId: 70 }), manga({ anilistId: 1 })]);
 
@@ -454,6 +462,22 @@ describe("POST /api/recommend", () => {
 
     expect(findDismissed).toHaveBeenCalledWith({ where: { sessionId: "default" }, select: { anilistId: true } });
     expect(rankCandidates.mock.calls[0][0].map((c: MangaResult) => c.anilistId)).toEqual([1]);
+  });
+
+  it("keeps one entry per series so picks never repeat a franchise", async () => {
+    getMediaRecommendations.mockResolvedValue([manga({ anilistId: 10, title: "Jujutsu Kaisen 0" })]);
+    findMany.mockResolvedValueOnce([{ anilistId: 999, title: "Base", genres: "", synopsis: null }]);
+    getCandidatePool.mockResolvedValue([
+      manga({ anilistId: 1, title: "Jujutsu Kaisen" }),
+      manga({ anilistId: 2, title: "I Want to Eat Your Pancreas" }),
+      manga({ anilistId: 3, title: "I Want to End This Love Game" }),
+      manga({ anilistId: 4, title: "Kaguya-sama: Love is War" }),
+      manga({ anilistId: 5, title: "Kaguya-sama: Love is War - Doujin Edition" }),
+    ]);
+
+    await POST(request({ baseMangaIds: [3] }));
+
+    expect(rankCandidates.mock.calls[0][0].map((c: MangaResult) => c.anilistId)).toEqual([10, 2, 3, 4]);
   });
 
   describe("diverge", () => {
