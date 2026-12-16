@@ -18,6 +18,11 @@ describe("inferThemesFromText", () => {
     expect(inferThemesFromText("less gore than Berserk, without the harem stuff")).toEqual([]);
   });
 
+  it("keeps a negation inside its own clause", () => {
+    expect(inferThemesFromText("no romance, just fights")).toEqual(["Action"]);
+    expect(inferThemesFromText("not too scary. mystery please")).toEqual(["Mystery"]);
+  });
+
   it("returns nothing for text without recognisable themes", () => {
     expect(inferThemesFromText("")).toEqual([]);
     expect(inferThemesFromText("something like Monster")).toEqual([]);

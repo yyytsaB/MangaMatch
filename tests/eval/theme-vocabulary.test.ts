@@ -74,6 +74,7 @@ const INTENTS: [phrase: string, mustInclude: string[]][] = [
   ["a cooking manga", ["Food"]],
   ["basketball", ["Basketball"]],
   ["time travel mystery", ["Time Manipulation", "Mystery"]],
+  ["no romance, just fights", ["Action"]],
 ];
 
 describe("mood phrases reach their themes", () => {
