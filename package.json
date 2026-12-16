@@ -11,6 +11,9 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",
+    "eval": "vitest run tests/eval --mode report",
+    "eval:live": "vitest run tests/eval --mode live",
+    "eval:record": "vitest run tests/eval --mode record",
     "test:e2e": "playwright test",
     "e2e:server": "node -e \"require('fs').rmSync('prisma/e2e.db',{force:true})\" && prisma migrate deploy && next start --port 3100"
   },

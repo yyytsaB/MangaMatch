@@ -82,6 +82,18 @@ npm run test:e2e                  # Playwright smoke (needs a build first)
 
 The Playwright suite (`e2e/smoke.spec.ts`) covers the four core flows — library filter → detail → back, search → add, recommend → save, and export → import — plus the mobile filter drawer. It starts `next start` on port 3100 against a throwaway SQLite file (`prisma/e2e.db`, recreated each run) and stubs the catalogue and ranking endpoints in the browser, so it needs no API keys and never touches a remote database. Install the browser once with `npx playwright install chromium`.
 
+### Query evaluation harness
+
+`tests/eval/` replays a fixed set of seed queries — exact, romanized, native-script and fan-abbreviated titles, misspellings, punctuation/width variants, mood phrases, and hostile edge cases — through `GET /api/manga/search` against catalogue responses recorded in `tests/eval/fixtures/`. Each case checks recall ("the series is in the top N") plus global rules: no duplicate entries, no adult/Hentai entries, no novels, and at most two upstream requests per page. It runs offline inside `npm test`; cases marked `knownGap` must keep failing until they are fixed and promoted.
+
+```bash
+npm run eval         # offline, prints the recall table
+npm run eval:live    # same cases against the live catalogue (read-only, throttled); prints the table
+npm run eval:record  # live, and rewrites the fixtures (add `-- -t <case-id>` to refresh one case)
+```
+
+None of these touch a database.
+
 ## Project Structure
 
 ```
@@ -110,7 +122,7 @@ lib/
   ui.ts                    Tailwind recipes built on the design tokens
 prisma/                    schema + migrations (Manga, Category, StarterLibrary, DismissedManga — all session-scoped)
 proxy.ts                   issues the session cookie on first visit
-tests/                     Vitest suites (api/, lib/, components/, pages/)
+tests/                     Vitest suites (api/, lib/, components/, pages/, eval/ query harness)
 e2e/                       Playwright smoke tests
 ```
 
