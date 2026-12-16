@@ -28,6 +28,8 @@ model Manga {
   volumes           Int?
   malScore          Float?
   siteUrl           String?
+  chaptersRead      Int      @default(0) // reading progress (Slice 3B)
+  notes             String?  // personal notes, up to 5,000 characters
   createdAt         DateTime @default(now())
   updatedAt         DateTime @default(now()) @updatedAt
   categories        Category[]

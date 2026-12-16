@@ -43,6 +43,8 @@ export async function GET(req: NextRequest) {
         volumes: m.volumes,
         malScore: m.malScore,
         siteUrl: m.siteUrl,
+        chaptersRead: m.chaptersRead,
+        notes: m.notes,
         categories: m.categories.map((c) => c.name),
       })),
     };

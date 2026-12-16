@@ -1,6 +1,7 @@
 import { READING_STATUS_VALUES } from "@/lib/manga";
 import {
   isPlainObject,
+  MAX_CHAPTERS_READ,
   MAX_TEXT_LENGTH,
   MAX_TITLE_LENGTH,
   parseHexColor,
@@ -48,20 +49,29 @@ function parseManga(value: unknown) {
   const chapters = optionalField(value.chapters, parseOptionalInteger);
   const volumes = optionalField(value.volumes, parseOptionalInteger);
   const malScore = optionalField(value.malScore, parseOptionalNumber);
+  const chaptersRead = optionalField(value.chaptersRead, (input) => {
+    const parsed = parseOptionalInteger(input);
+    return parsed !== null && parsed <= MAX_CHAPTERS_READ ? parsed : null;
+  });
+  // Notes may be blank (stored as null), unlike optionalField's inputs.
+  const notes = value.notes == null ? null
+    : typeof value.notes === "string" && value.notes.trim().length <= MAX_TEXT_LENGTH ? value.notes.trim() || null
+    : undefined;
   const categoryNames = parseStringArray(value.categories, MAX_TITLE_LENGTH)?.map((name) => name.trim());
 
   if (!anilistId || !title || readingStatus === undefined || rating === undefined ||
       genres === undefined || authors === undefined || coverUrl === undefined ||
       siteUrl === undefined || synopsis === undefined || publicationStatus === undefined ||
       publishedFrom === undefined || publishedTo === undefined || chapters === undefined ||
-      volumes === undefined || malScore === undefined || !categoryNames || categoryNames.includes("")) {
+      volumes === undefined || malScore === undefined || chaptersRead === undefined || notes === undefined ||
+      !categoryNames || categoryNames.includes("")) {
     return null;
   }
 
   return {
     anilistId, title, genres, authors, coverUrl, siteUrl, synopsis, publicationStatus,
     readingStatus, rating: value.rating === undefined ? undefined : rating,
-    publishedFrom, publishedTo, chapters, volumes, malScore, categoryNames,
+    publishedFrom, publishedTo, chapters, volumes, malScore, chaptersRead, notes, categoryNames,
   };
 }
 

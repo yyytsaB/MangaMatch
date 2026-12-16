@@ -110,6 +110,18 @@ describe("GET /api/manga/export", () => {
     });
   });
 
+  it("backs up reading progress and notes", async () => {
+    categoryFindMany.mockResolvedValue([]);
+    mangaFindMany.mockResolvedValue([{
+      anilistId: 30002, title: "Berserk", genres: "Action", readingStatus: "reading",
+      chaptersRead: 120, notes: "Eclipse next", categories: [],
+    }]);
+
+    const data = await (await GET(getExportRequest())).json();
+
+    expect(data.library[0]).toMatchObject({ chaptersRead: 120, notes: "Eclipse next" });
+  });
+
   it("returns 500 when database export query fails", async () => {
     categoryFindMany.mockRejectedValue(new Error("db down"));
     const res = await GET(getExportRequest());
@@ -247,6 +259,33 @@ describe("POST /api/manga/import", () => {
     });
     expect(txMangaCreate).toHaveBeenCalled();
   });
+
+  it("restores reading progress and notes, for new and existing titles", async () => {
+    txMangaFindUnique.mockResolvedValueOnce(null).mockResolvedValueOnce({ id: 10 });
+    txMangaCreate.mockResolvedValue({ id: 100 });
+    txMangaUpdate.mockResolvedValue({ id: 10 });
+
+    const res = await importBackup({
+      library: [
+        { anilistId: 1, title: "Berserk", chaptersRead: 120, notes: "  Eclipse next  " },
+        { anilistId: 2, title: "Monster", chaptersRead: 0, notes: null },
+      ],
+    });
+
+    expect(res.status).toBe(200);
+    expect(txMangaCreate.mock.calls[0][0].data).toMatchObject({ chaptersRead: 120, notes: "Eclipse next" });
+    expect(txMangaUpdate.mock.calls[0][0].data).toMatchObject({ chaptersRead: 0 });
+    expect(txMangaUpdate.mock.calls[0][0].data.notes).toBeUndefined();
+  });
+
+  it.each([{ chaptersRead: -1 }, { chaptersRead: 1.5 }, { notes: 42 }, { notes: "x".repeat(5001) }])(
+    "rejects a backup with invalid progress or notes (case %#)", async (fields) => {
+      const res = await importBackup({ library: [{ anilistId: 1, title: "Berserk", ...fields }] });
+
+      expect(res.status).toBe(400);
+      expect(txCallback).not.toHaveBeenCalled();
+    }
+  );
 
   it("updates existing manga when anilistId already exists", async () => {
     txCategoryFindUnique.mockResolvedValue({ id: 1, name: "Favorites" });

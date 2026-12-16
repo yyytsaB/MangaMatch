@@ -71,6 +71,8 @@ export async function POST(req: NextRequest) {
               volumes: item.volumes ?? undefined,
               malScore: item.malScore ?? undefined,
               siteUrl: item.siteUrl ?? undefined,
+              chaptersRead: item.chaptersRead ?? undefined,
+              notes: item.notes ?? undefined,
               categories: links.length > 0 ? { set: links } : undefined,
             },
           });
@@ -83,6 +85,7 @@ export async function POST(req: NextRequest) {
               genres: item.genres ?? "",
               authors: item.authors ?? "",
               readingStatus: item.readingStatus ?? "planning",
+              chaptersRead: item.chaptersRead ?? 0,
               categories: { connect: links },
             },
           });

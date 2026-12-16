@@ -108,6 +108,87 @@ describe("PATCH /api/manga/[id]", () => {
     expect(update).not.toHaveBeenCalled();
   });
 
+  describe("reading progress", () => {
+    it.each([0, 1, 1250])("sets chaptersRead to %i", async (chaptersRead) => {
+      await PATCH(patchRequest({ chaptersRead }), params);
+
+      expect(update).toHaveBeenCalledWith({ where: { id: 7 }, data: { chaptersRead } });
+    });
+
+    it.each([-1, 1.5, "12", null, 100_001])("400s on the invalid chapter count %j", async (chaptersRead) => {
+      const res = await PATCH(patchRequest({ chaptersRead }), params);
+
+      expect(res.status).toBe(400);
+      expect(await res.json()).toEqual({ error: "chaptersRead must be a whole number from 0 to 100000" });
+      expect(update).not.toHaveBeenCalled();
+    });
+
+    it("steps progress atomically, so rapid +1 taps can't overwrite each other", async () => {
+      findFirst.mockResolvedValue({ id: 7, chaptersRead: 12 });
+
+      await PATCH(patchRequest({ chaptersReadDelta: 1 }), params);
+
+      expect(update).toHaveBeenCalledWith({ where: { id: 7 }, data: { chaptersRead: { increment: 1 } } });
+    });
+
+    it("never steps below zero", async () => {
+      findFirst.mockResolvedValue({ id: 7, chaptersRead: 1 });
+
+      await PATCH(patchRequest({ chaptersReadDelta: -3 }), params);
+
+      expect(update).toHaveBeenCalledWith({ where: { id: 7 }, data: { chaptersRead: 0 } });
+    });
+
+    it.each([0, 2.5, "1", 1001])("400s on the invalid step %j", async (chaptersReadDelta) => {
+      const res = await PATCH(patchRequest({ chaptersReadDelta }), params);
+
+      expect(res.status).toBe(400);
+      expect(update).not.toHaveBeenCalled();
+    });
+
+    it("400s when both an absolute count and a step are sent", async () => {
+      const res = await PATCH(patchRequest({ chaptersRead: 3, chaptersReadDelta: 1 }), params);
+
+      expect(res.status).toBe(400);
+      expect(update).not.toHaveBeenCalled();
+    });
+
+    it("checks ownership before stepping", async () => {
+      findFirst.mockResolvedValue(null);
+
+      const res = await PATCH(patchRequest({ chaptersReadDelta: 1 }), params);
+
+      expect(res.status).toBe(404);
+      expect(findFirst).toHaveBeenCalledWith({ where: { id: 7, sessionId: "default" } });
+      expect(update).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("notes", () => {
+    it("saves trimmed notes, keeping inner line breaks", async () => {
+      await PATCH(patchRequest({ notes: "  Stopped at the eclipse.\n\nPick up vol. 14  " }), params);
+
+      expect(update).toHaveBeenCalledWith({
+        where: { id: 7 },
+        data: { notes: "Stopped at the eclipse.\n\nPick up vol. 14" },
+      });
+    });
+
+    it.each(["", "   ", null])("clears notes when sent %j", async (notes) => {
+      await PATCH(patchRequest({ notes }), params);
+
+      expect(update).toHaveBeenCalledWith({ where: { id: 7 }, data: { notes: null } });
+    });
+
+    it.each([42, ["x"], "x".repeat(5001)])("400s on invalid notes", async (notes) => {
+      const res = await PATCH(patchRequest({ notes }), params);
+
+      expect(res.status).toBe(400);
+      expect(await res.json()).toEqual({ error: "notes must be text of at most 5000 characters, or null" });
+      expect(update).not.toHaveBeenCalled();
+    });
+  });
+
   it("500s when the update fails", async () => {
     update.mockRejectedValue(new Error("no such row"));
 

@@ -7,6 +7,8 @@ export const MAX_TEXT_LENGTH = 5000;
 export const MAX_TITLE_LENGTH = 500;
 export const MAX_LIST_LENGTH = 50;
 export const MAX_EXCLUDED_ANILIST_IDS = 500;
+/** Upper bound for a stored reading-progress chapter count. */
+export const MAX_CHAPTERS_READ = 100_000;
 const MAX_DB_INTEGER = 2_147_483_647;
 
 export function isPlainObject(value: unknown): value is Record<string, unknown> {
